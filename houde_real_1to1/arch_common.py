@@ -439,6 +439,19 @@ def get_material_bank():
         "badminton_net": glass_mat("Arch_Sport_BadmintonNet", tint=(0.90, 0.92, 0.94), alpha=0.22, rough=0.60, coat=0.0),
         "dorm_bed_white": pbr_mat("Arch_Dorm_BedWhite", (0.93, 0.92, 0.90), None, rough=0.82),
         "dorm_bed_blue": pbr_mat("Arch_Dorm_QuiltBlue", (0.26, 0.48, 0.76), None, rough=0.84),
+        # Interior Restroom, Teacher Office, Cafeteria & Gate Materials
+        "ceramic_white": pbr_mat("Arch_Int_CeramicWhite", (0.95, 0.96, 0.97), None, rough=0.14, coat=0.75),
+        "restroom_tile": pbr_mat("Arch_Int_RestroomTile", (0.68, 0.70, 0.72), (0.76, 0.78, 0.80), rough=0.42, noise_scale=32.0),
+        "stall_blue": pbr_mat("Arch_Int_StallBlue", (0.44, 0.60, 0.74), None, rough=0.35),
+        "mirror_glass": pbr_mat("Arch_Int_Mirror", (0.86, 0.90, 0.93), None, rough=0.04, metallic=0.96),
+        "office_desk": pbr_mat("Arch_Int_OfficeDesk", (0.76, 0.64, 0.48), None, rough=0.38),
+        "office_cabinet": pbr_mat("Arch_Int_FileCabinet", (0.74, 0.76, 0.78), None, rough=0.36, metallic=0.42),
+        "sofa_fabric": pbr_mat("Arch_Int_SofaNavy", (0.18, 0.24, 0.34), None, rough=0.88),
+        "water_blue": glass_mat("Arch_Int_WaterJugBlue", tint=(0.18, 0.56, 0.92), alpha=0.52, rough=0.12),
+        "sign_pink": pbr_mat("Arch_Sign_Pink", (0.84, 0.28, 0.48), None, rough=0.36),
+        "caf_counter_orange": pbr_mat("Arch_Caf_Orange", (0.90, 0.48, 0.14), None, rough=0.34),
+        "caf_sneeze_glass": glass_mat("Arch_Caf_SneezeGlass", tint=(0.82, 0.90, 0.94), alpha=0.18, rough=0.05),
+        "barrier_yellow": pbr_mat("Arch_Gate_Yellow", (0.94, 0.74, 0.08), None, rough=0.38),
     }
 
 
@@ -515,6 +528,12 @@ def add_punched_wall_segment(bm, u0, u1, c_in, c_out, z0, z1, openings, is_ns, m
             # Transom glass
             if oz1 > z_leaf + 0.12:
                 box_uv(oa + 0.05, ob - 0.05, z_leaf + 0.04, oz1 - 0.05, cm - 0.012, cm + 0.012, mi=mi_glass)
+
+        elif kind == "open":
+            # True unobstructed floor-to-lintel walk-through archway w/ slim trim jambs/header only!
+            box_uv(oa, oa + 0.08, oz0, oz1, min(c_in, c_out) - 0.02, max(c_in, c_out) + 0.02, mi=mi_frame)
+            box_uv(ob - 0.08, ob, oz0, oz1, min(c_in, c_out) - 0.02, max(c_in, c_out) + 0.02, mi=mi_frame)
+            box_uv(oa, ob, oz1 - 0.08, oz1, min(c_in, c_out) - 0.02, max(c_in, c_out) + 0.02, mi=mi_frame)
 
         cursor = ob
     if cursor < u1 - 0.02:
@@ -919,6 +938,173 @@ def build_dormitory_wing(
 # ---------------------------------------------------------------------------
 # Reusable Architectural Academic Wing Builder (True Hollow Shell + Interiors)
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Instanced Shared-Mesh Restroom, Teacher Office & Cafeteria Table Kits
+# ---------------------------------------------------------------------------
+def get_or_build_restroom_mesh(bank, length_x=8.4, depth_y=6.8, height_z=3.55):
+    """Shared Men/Women restroom fit-out: central partition, vanities, mirrors, urinals & 4+4 squat cubicles."""
+    mesh_name = "Arch_Shared_Restroom_Mesh"
+    if mesh_name in bpy.data.meshes:
+        return bpy.data.meshes[mesh_name]
+    mats = [
+        bank["restroom_tile"],  # 0: anti-slip floor tile
+        bank["ceramic_white"],  # 1: basins, urinals, squat pans
+        bank["stall_blue"],     # 2: HPL partition stalls
+        bank["mirror_glass"],   # 3: vanity wall mirrors
+        bank["steel_silver"],   # 4: faucets & hardware
+        bank["int_wall"],       # 5: central tiled dividing wall
+        bank["int_led"],        # 6: ceiling LED tubes
+        bank["trim_stone"],     # 7: vanity countertop
+    ]
+    bm = bmesh.new()
+    hx, hy = length_x * 0.5, depth_y * 0.5
+    # Anti-slip grey floor overlay + full-height center Men/Women dividing wall
+    add_box(bm, -hx + 0.05, hx - 0.05, -hy + 0.05, hy - 0.05, 0.0, 0.03, mi=0)
+    add_box(bm, -0.09, 0.09, -hy + 0.25, hy - 0.05, 0.03, height_z - 0.04, mi=5)
+    # Washbasin vanity counter, 3 ceramic sinks, faucets & wall mirror per side (front/corridor side = -Y)
+    for sgn in (-1.0, 1.0):
+        vx0, vx1 = (0.14, 3.25) if sgn > 0 else (-3.25, -0.14)
+        add_box(bm, vx0, vx1, -hy + 0.16, -hy + 0.72, 0.03, 0.76, mi=5)
+        add_box(bm, vx0 - 0.02, vx1 + 0.02, -hy + 0.14, -hy + 0.76, 0.76, 0.84, mi=7)
+        add_box(bm, vx0 + 0.10, vx1 - 0.10, -hy + 0.12, -hy + 0.16, 1.02, 1.95, mi=3)
+        for k in range(3):
+            sx = vx0 + (vx1 - vx0) * ((k + 0.5) / 3.0)
+            add_box(bm, sx - 0.24, sx + 0.24, -hy + 0.28, -hy + 0.62, 0.84, 0.90, mi=1)
+            add_cyl(bm, sx, -hy + 0.24, 0.84, 1.06, 0.022, 0.022, segs=6, mi=4)
+        # Rear tiled squat-toilet step platform + 4 HPL blue-grey cubicles (+Y window wall)
+        cx_a, cx_b = (0.12, hx - 0.10) if sgn > 0 else (-hx + 0.10, -0.12)
+        cw = (cx_b - cx_a) / 4.0
+        add_box(bm, cx_a, cx_b, hy - 1.75, hy - 0.06, 0.03, 0.18, mi=0)
+        for i in range(4):
+            ux0, ux1 = cx_a + i * cw, cx_a + (i + 1) * cw
+            um = 0.5 * (ux0 + ux1)
+            # Side divider
+            if i > 0:
+                add_box(bm, ux0 - 0.02, ux0 + 0.02, hy - 1.72, hy - 0.08, 0.22, 1.98, mi=2)
+            # Front pilasters + slightly ajar door leaf
+            add_box(bm, ux0, ux0 + 0.14, hy - 1.75, hy - 1.70, 0.22, 1.98, mi=2)
+            add_box(bm, ux1 - 0.14, ux1, hy - 1.75, hy - 1.70, 0.22, 1.98, mi=2)
+            add_box(bm, ux0 + 0.14, ux1 - 0.20, hy - 1.74, hy - 1.70, 0.28, 1.92, mi=2)
+            # White ceramic squat pan + flush pipe
+            add_box(bm, um - 0.22, um + 0.22, hy - 1.25, hy - 0.58, 0.18, 0.22, mi=1)
+            add_cyl(bm, um, hy - 0.20, 0.18, 1.05, 0.03, 0.03, segs=6, mi=4)
+    # Men's west wall (-X): 3 ceramic wall-mounted urinals with privacy dividers
+    for uy in (-0.95, 0.0, 0.95):
+        add_box(bm, -hx + 0.08, -hx + 0.42, uy - 0.19, uy + 0.19, 0.55, 1.28, mi=1)
+        add_cyl(bm, -hx + 0.16, uy, 1.28, 1.48, 0.02, 0.02, segs=6, mi=4)
+    for py in (-0.48, 0.48):
+        add_box(bm, -hx + 0.06, -hx + 0.56, py - 0.02, py + 0.02, 0.48, 1.48, mi=2)
+    # Mop sink near east front corner + ceiling LED tubes
+    add_box(bm, hx - 0.85, hx - 0.15, -hy + 0.25, -hy + 0.90, 0.03, 0.42, mi=1)
+    for lx in (-2.0, 2.0):
+        add_box(bm, lx - 0.65, lx + 0.65, -0.06, 0.06, height_z - 0.08, height_z - 0.03, mi=6)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(mesh_name)
+    bm.to_mesh(mesh)
+    bm.free()
+    for m in mats:
+        mesh.materials.append(m)
+    return mesh
+
+
+def get_or_build_office_mesh(bank, length_x=8.4, depth_y=6.8, height_z=3.55):
+    """Shared teacher office fit-out: 6 workstations w/ LCDs, filing cabinets, sofa, AC, water dispenser & whiteboard."""
+    mesh_name = "Arch_Shared_Office_Mesh"
+    if mesh_name in bpy.data.meshes:
+        return bpy.data.meshes[mesh_name]
+    mats = [
+        bank["office_desk"],    # 0: warm oak desks
+        bank["office_cabinet"], # 1: steel filing cabinets
+        bank["stall_blue"],     # 2: desk divider screens
+        bank["charcoal"],       # 3: chairs & LCD monitors
+        bank["int_desk_frame"], # 4: desk legs
+        bank["sofa_fabric"],    # 5: reception sofa
+        bank["ac_white"],       # 6: standing AC & water dispenser body
+        bank["water_blue"],     # 7: 18L water jug
+        bank["int_whiteboard"], # 8: schedule whiteboard
+        bank["int_led"],        # 9: ceiling LEDs
+        bank["int_wood_door"],  # 10: coffee table / books
+    ]
+    bm = bmesh.new()
+    hx, hy = length_x * 0.5, depth_y * 0.5
+    # 6 paired teacher workstations (2 rows x 3 cols)
+    for wy in (-0.85, 1.45):
+        for wx in (-2.05, 0.0, 2.05):
+            add_box(bm, wx - 0.68, wx + 0.68, wy - 0.36, wy + 0.36, 0.72, 0.76, mi=0)
+            add_box(bm, wx - 0.66, wx + 0.66, wy + 0.30, wy + 0.35, 0.76, 1.12, mi=2)
+            # Desk legs + modesty panel
+            for lx in (wx - 0.62, wx + 0.62):
+                add_box(bm, lx - 0.03, lx + 0.03, wy - 0.34, wy + 0.34, 0.0, 0.72, mi=4)
+            # LCD monitor + slim notebook stack
+            add_box(bm, wx - 0.28, wx + 0.28, wy + 0.14, wy + 0.18, 0.88, 1.24, mi=3)
+            add_box(bm, wx - 0.06, wx + 0.06, wy + 0.12, wy + 0.20, 0.76, 0.88, mi=3)
+            add_box(bm, wx + 0.36, wx + 0.56, wy - 0.10, wy + 0.08, 0.76, 0.81, mi=8)
+            add_box(bm, wx + 0.37, wx + 0.55, wy - 0.09, wy + 0.07, 0.81, 0.85, mi=2)
+            # Ergonomic dark office chair
+            cy_ch = wy - 0.58
+            add_box(bm, wx - 0.22, wx + 0.22, cy_ch - 0.22, cy_ch + 0.22, 0.44, 0.49, mi=3)
+            add_box(bm, wx - 0.20, wx + 0.20, cy_ch - 0.24, cy_ch - 0.18, 0.49, 0.96, mi=3)
+            add_cyl(bm, wx, cy_ch, 0.0, 0.44, 0.04, 0.04, segs=8, mi=4)
+            add_cyl(bm, wx, cy_ch, 0.0, 0.06, 0.26, 0.26, segs=8, mi=3)
+    # Full rear wall row of 5 tall steel filing cabinets (+X wall)
+    for k in range(5):
+        cy_f = -2.2 + k * 1.05
+        add_box(bm, hx - 0.52, hx - 0.06, cy_f - 0.46, cy_f + 0.46, 0.0, 1.92, mi=1)
+        add_box(bm, hx - 0.54, hx - 0.51, cy_f - 0.42, cy_f - 0.04, 0.10, 1.84, mi=4)
+        add_box(bm, hx - 0.54, hx - 0.51, cy_f + 0.04, cy_f + 0.42, 0.10, 1.84, mi=4)
+    # Front wall (-X): schedule whiteboard + standing AC + water dispenser w/ blue 18L jug
+    add_box(bm, -hx + 0.04, -hx + 0.09, -1.35, 1.35, 1.05, 2.22, mi=8)
+    add_box(bm, -hx + 0.10, -hx + 0.54, hy - 0.72, hy - 0.18, 0.0, 1.82, mi=6)
+    add_box(bm, -hx + 0.12, -hx + 0.48, -hy + 0.24, -hy + 0.60, 0.0, 0.96, mi=6)
+    add_cyl(bm, -hx + 0.30, -hy + 0.42, 0.96, 1.44, 0.14, 0.14, segs=12, mi=7)
+    # 2-seat navy reception sofa + legit 4-legged low coffee table near front SW corner
+    add_box(bm, -hx + 0.85, -hx + 2.45, -hy + 0.28, -hy + 0.98, 0.0, 0.44, mi=5)
+    add_box(bm, -hx + 0.85, -hx + 2.45, -hy + 0.22, -hy + 0.42, 0.44, 0.88, mi=5)
+    add_box(bm, -hx + 1.15, -hx + 2.15, -hy + 1.20, -hy + 1.72, 0.38, 0.43, mi=10)
+    for clx in (-hx + 1.20, -hx + 2.10):
+        for cly in (-hy + 1.25, -hy + 1.67):
+            add_box(bm, clx - 0.025, clx + 0.025, cly - 0.025, cly + 0.025, 0.0, 0.38, mi=4)
+    # Linear ceiling LEDs
+    for ly in (-1.55, 0.0, 1.55):
+        for lx in (-1.8, 1.6):
+            add_box(bm, lx - 0.70, lx + 0.70, ly - 0.06, ly + 0.06, height_z - 0.08, height_z - 0.03, mi=9)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(mesh_name)
+    bm.to_mesh(mesh)
+    bm.free()
+    for m in mats:
+        mesh.materials.append(m)
+    return mesh
+
+
+def get_or_build_cafeteria_table_mesh(bank):
+    """Shared 6-seat modern school cafeteria dining table + integrated benches (1.80m x 1.46m footprint)."""
+    mesh_name = "Arch_Shared_CafeteriaTable_Mesh"
+    if mesh_name in bpy.data.meshes:
+        return bpy.data.meshes[mesh_name]
+    mats = [bank["office_desk"], bank["alum_dark"], bank["caf_counter_orange"]]
+    bm = bmesh.new()
+    # Tabletop (Z=0.74)
+    add_box(bm, -0.90, 0.90, -0.39, 0.39, 0.71, 0.76, mi=0)
+    # 6 integrated round/square fixed seat tops along both sides
+    for sx in (-0.58, 0.0, 0.58):
+        for sy in (-0.60, 0.60):
+            add_box(bm, sx - 0.16, sx + 0.16, sy - 0.14, sy + 0.14, 0.42, 0.46, mi=2)
+            add_box(bm, sx - 0.03, sx + 0.03, min(sy, 0.0), max(sy, 0.0), 0.16, 0.21, mi=1)
+            add_box(bm, sx - 0.03, sx + 0.03, sy - 0.03, sy + 0.03, 0.16, 0.42, mi=1)
+    # Steel central legs & crossbar
+    for lx in (-0.62, 0.62):
+        add_box(bm, lx - 0.035, lx + 0.035, -0.26, 0.26, 0.0, 0.71, mi=1)
+    add_box(bm, -0.62, 0.62, -0.03, 0.03, 0.16, 0.21, mi=1)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(mesh_name)
+    bm.to_mesh(mesh)
+    bm.free()
+    for m in mats:
+        mesh.materials.append(m)
+    return mesh
+
+
 def build_academic_wing(
     name, x0, x1, y0, y1, floors, col, bank,
     orientation="EW",       # 'EW' = rooms along X, corridor on corridor_side ('S' or 'N')
@@ -934,15 +1120,21 @@ def build_academic_wing(
     floor_start=0,
     open_west_corridor_end=False,
     skip_west_first_door=False,
+    room_plan=None,
+    ext_wall_openings=None,
+    open_west_gable=False,
+    open_east_gable=False,
+    corridor_trim_u=None,
+    open_corridor_ends=False,
+    open_1f_corridor_wall=False,
 ):
     """
     Build a complete, architecturally valid multi-story K-12 teaching wing with:
     - Real 0.22m floor slabs & roof parapet coping
     - Structural column grid & open exterior walkable corridor (2.15m wide)
     - Real 0.24m punched exterior & corridor walls with transparent BLENDED glass & bronze/dark mullions
-    - Interior partition walls dividing classrooms cleanly
-    - Doors + glazed transoms facing the corridor
-    - Instanced sky-blue-desk/whiteboard/smartboard classroom interiors on every floor!
+    - Optional true walk-through portals for skybridges, stepped junctions & courtyard rings
+    - Instanced classrooms, restrooms (男女卫生间) & teacher offices (教师办公室)!
     """
     mats = [
         bank[wall_mat_key],      # 0: exterior stucco/stone-paint
@@ -953,15 +1145,21 @@ def build_academic_wing(
         bank["int_wall"],        # 5: interior walls
         bank["roof_mat_key"] if "roof_mat_key" in bank else bank[roof_mat_key],  # 6: roof membrane
         bank["alum_dark"],       # 7: picket railings
-        bank["ac_white"],        # 8: AC condensers
+        bank["ac_white"],        # 8: AC condensers / drinking fountain
         bank["int_wood_door"],   # 9: classroom doors
         bank["int_curtain"],     # 10: curtains
         bank["int_ceiling"],     # 11: soffit/ceiling
         bank["plinth_dark"],     # 12: base plinth
         bank["int_led"],         # 13: corridor LED strip lights
+        bank["sign_red"],        # 14: corridor fire hydrant box
+        bank["sign_gold"],       # 15: office door plaque
+        bank["bench_blue"],      # 16: men's restroom plaque
+        bank["sign_pink"],       # 17: women's restroom plaque
     ]
     bm = bmesh.new()
     cls_mesh = get_or_build_classroom_mesh(bank) if populate_classrooms else None
+    off_mesh = get_or_build_office_mesh(bank) if (populate_classrooms and room_plan is not None) else None
+    wc_mesh = get_or_build_restroom_mesh(bank) if (populate_classrooms and room_plan is not None) else None
     placed_cls = 0
 
     cw = CORRIDOR_W
@@ -993,11 +1191,10 @@ def build_academic_wing(
             add_box(bm, x0 + 0.1, x1 - 0.1, y0 + 0.1, y1 - 0.1, fz + 0.10, fz + 0.12, mi=4)
         else:
             add_box(bm, x0, x1, y0, y1, fz - SLAB_T, fz, mi=mi_top)
-            # Clean white ceiling soffit underside
             add_box(bm, x0 + 0.04, x1 - 0.04, y0 + 0.04, y1 - 0.04, fz - SLAB_T - 0.02, fz - SLAB_T, mi=11)
 
-    # Low parapet return cap at both ends of open corridor so handrail terminates cleanly without blocking sightlines
-    if orientation == "EW":
+    # Low parapet return cap at ends of open corridor unless open_corridor_ends is set
+    if orientation == "EW" and not open_corridor_ends:
         for side in ("S", "N"):
             if corridor_side not in (side, "BOTH"):
                 continue
@@ -1018,7 +1215,16 @@ def build_academic_wing(
     add_box(bm, x0 - 0.06, x0 + t_par + 0.06, y0 - 0.06, y1 + 0.06, z_top + ph, z_top + ph + 0.12, mi=1)
     add_box(bm, x1 - t_par - 0.06, x1 + 0.06, y0 - 0.06, y1 + 0.06, z_top + ph, z_top + ph + 0.12, mi=1)
 
-    # Per-floor walls, columns, open-corridor parapets/railings, doors, windows & classrooms
+    def _merge_extra_ops(ops, side, fi):
+        if not ext_wall_openings or side not in ext_wall_openings:
+            return ops
+        extras = [(oa, ob, oz0, oz1, k) for (efi, oa, ob, oz0, oz1, k) in ext_wall_openings[side] if efi == fi]
+        if not extras:
+            return ops
+        kept = [o for o in ops if not any(not (o[1] <= e[0] + 0.05 or o[0] >= e[1] - 0.05) for e in extras)]
+        return kept + extras
+
+    # Per-floor walls, columns, open-corridor parapets/railings, doors, windows & functional rooms
     for fi in range(floors):
         fz0 = FLOOR_Z[floor_start + fi] + (0.12 if fi == 0 else 0.0)
         fz1 = FLOOR_Z[floor_start + fi + 1] - SLAB_T
@@ -1027,31 +1233,31 @@ def build_academic_wing(
         dz1 = min(fz1 - 0.25, fz0 + 2.65)
 
         if orientation == "EW":
-            # Exterior structural columns along open corridor edge(s)
+            ta, tb = corridor_trim_u if corridor_trim_u is not None else (x0, x1)
             for side in ("S", "N"):
                 if corridor_side not in (side, "BOTH"):
                     continue
                 cy_edge = y0 + 0.20 if side == "S" else y1 - 0.20
                 for ri in range(n_rooms + 1):
                     cx = max(x0 + 0.22, min(x1 - 0.22, x0 + ri * rw))
+                    if cx < ta - 0.25 or cx > tb + 0.25:
+                        continue
                     add_box(bm, cx - 0.20, cx + 0.20, cy_edge - 0.20, cy_edge + 0.20, fz0, fz1, mi=0)
                 if fi >= 1:
                     if rail_style == "concrete":
                         py_a = y0 if side == "S" else y1 - 0.20
-                        add_box(bm, x0, x1, py_a, py_a + 0.20, fz0, fz0 + PARAPET_H, mi=0)
-                        add_box(bm, x0 - 0.03, x1 + 0.03, py_a - 0.03, py_a + 0.23, fz0 + PARAPET_H, fz0 + PARAPET_H + 0.08, mi=1)
-                        # Top metal safety handrail above concrete parapet with crisp vertical support posts
+                        add_box(bm, ta, tb, py_a, py_a + 0.20, fz0, fz0 + PARAPET_H, mi=0)
+                        add_box(bm, ta - 0.03, tb + 0.03, py_a - 0.03, py_a + 0.23, fz0 + PARAPET_H, fz0 + PARAPET_H + 0.08, mi=1)
                         ry_h = py_a + 0.10
-                        add_box(bm, x0, x1, ry_h - 0.025, ry_h + 0.025, fz0 + PARAPET_H + 0.26, fz0 + PARAPET_H + 0.31, mi=7)
-                        n_hp = max(2, int((x1 - x0) / 1.8))
+                        add_box(bm, ta, tb, ry_h - 0.025, ry_h + 0.025, fz0 + PARAPET_H + 0.26, fz0 + PARAPET_H + 0.31, mi=7)
+                        n_hp = max(2, int((tb - ta) / 1.8))
                         for hp_i in range(n_hp + 1):
-                            hpx = x0 + (x1 - x0) * (hp_i / n_hp)
+                            hpx = ta + (tb - ta) * (hp_i / n_hp)
                             add_box(bm, hpx - 0.022, hpx + 0.022, ry_h - 0.022, ry_h + 0.022, fz0 + PARAPET_H + 0.04, fz0 + PARAPET_H + 0.28, mi=7)
                     else:
                         ry = y0 + 0.14 if side == "S" else y1 - 0.14
-                        add_box(bm, x0, x1, ry - 0.10, ry + 0.10, fz0, fz0 + 0.14, mi=0)
-                        add_vertical_picket_railing(bm, (x0 + 0.2, ry), (x1 - 0.2, ry), fz0 + 0.14, height=1.02, step=0.30, mi=7)
-                # Corridor ceiling linear LED fixtures centered in open gallery
+                        add_box(bm, ta, tb, ry - 0.10, ry + 0.10, fz0, fz0 + 0.14, mi=0)
+                        add_vertical_picket_railing(bm, (ta + 0.2, ry), (tb - 0.2, ry), fz0 + 0.14, height=1.02, step=0.30, mi=7)
                 cy_led = (y0 + cw * 0.5) if side == "S" else (y1 - cw * 0.5)
                 for ri in range(n_rooms):
                     lx = x0 + (ri + 0.5) * rw
@@ -1066,57 +1272,90 @@ def build_academic_wing(
                 for ri in range(n_rooms):
                     rx0 = x0 + ri * rw
                     rx1 = rx0 + rw
+                    r_kind = room_plan(fi, ri, n_rooms) if room_plan is not None else "classroom"
                     if is_cor:
-                        if not (skip_west_first_door and ri == 0):
-                            ops.append((rx0 + 0.55, rx0 + 1.55, fz0, dz1, "door"))
-                        ops.append((rx1 - 1.55, rx1 - 0.55, fz0, dz1, "door"))
-                        ops.append((rx0 + 2.05, rx1 - 2.05, wz0, wz1, "win"))
+                        if open_1f_corridor_wall and fi == 0:
+                            ops.append((rx0 + 0.65, rx1 - 0.65, fz0, fz1 - 0.25, "open"))
+                        else:
+                            if not (skip_west_first_door and ri == 0):
+                                ops.append((rx0 + 0.55, rx0 + 1.55, fz0, dz1, "door"))
+                            ops.append((rx1 - 1.55, rx1 - 0.55, fz0, dz1, "door"))
+                            ops.append((rx0 + 2.05, rx1 - 2.05, wz0, wz1, "win"))
+                            # Corridor wall plaques (restroom blue/pink, office gold) & public fire hydrant / water fountain
+                            sy_p = wy - 0.04 if side == "S" else wy + 0.01
+                            if r_kind == "restroom":
+                                add_box(bm, rx0 + 0.75, rx0 + 1.35, sy_p, sy_p + 0.03, fz0 + 2.28, fz0 + 2.54, mi=16)
+                                add_box(bm, rx1 - 1.35, rx1 - 0.75, sy_p, sy_p + 0.03, fz0 + 2.28, fz0 + 2.54, mi=17)
+                                # Steel drinking water fountain right beside restroom
+                                fy_w = wy - 0.24 if side == "S" else wy + 0.02
+                                add_box(bm, rx0 + rw * 0.5 - 0.45, rx0 + rw * 0.5 + 0.45, fy_w, fy_w + 0.22, fz0, fz0 + 0.88, mi=8)
+                            elif r_kind == "office":
+                                add_box(bm, rx0 + 0.75, rx0 + 1.45, sy_p, sy_p + 0.03, fz0 + 2.28, fz0 + 2.54, mi=15)
+                            if ri % 2 == 1 and r_kind == "classroom":
+                                hy_f = wy - 0.14 if side == "S" else wy + 0.01
+                                add_box(bm, rx0 + 1.66, rx0 + 1.98, hy_f, hy_f + 0.13, fz0 + 0.90, fz0 + 1.56, mi=14)
                     else:
                         ops.append((rx0 + 0.75, rx0 + rw * 0.46, wz0, wz1, "win"))
                         ops.append((rx0 + rw * 0.54, rx1 - 0.75, wz0, wz1, "win"))
                         if add_ac and fi >= 1:
                             ay = wy - 0.34 if side == "S" else wy + 0.04
                             add_box(bm, rx0 + rw * 0.5 - 0.40, rx0 + rw * 0.5 + 0.40, ay, ay + 0.32, fz0 + 0.25, fz0 + 0.80, mi=8)
+                ops = _merge_extra_ops(ops, side, fi)
                 add_punched_wall_segment(bm, x0, x1, c_in, c_out, fz0, fz1, ops, True, 0, 2, 3, mi_sill=9 if is_cor else 1, add_curtain_mi=10 if not is_cor else None)
 
-            # End gable walls (W & E)
-            for gx, c_in, c_out in ((x0, x0 + WALL_EXT, x0), (x1, x1 - WALL_EXT, x1)):
-                ops_g = [(room_y0 + 1.4, room_y1 - 1.4, wz0, wz1, "win")] if (gable_windows and room_depth > 4.2) else []
+            # End gable walls (W & E) — optionally open wide archways connecting stepped wings!
+            for gx, c_in, c_out, is_open in ((x0, x0 + WALL_EXT, x0, open_west_gable), (x1, x1 - WALL_EXT, x1, open_east_gable)):
+                if is_open:
+                    ops_g = [(room_y0 + 0.8, room_y1 - 0.8, fz0, fz1 - 0.28, "open")]
+                else:
+                    ops_g = [(room_y0 + 1.4, room_y1 - 1.4, wz0, wz1, "win")] if (gable_windows and room_depth > 4.2) else []
                 add_punched_wall_segment(bm, room_y0, room_y1, c_in, c_out, fz0, fz1, ops_g, False, 0, 2, 3, mi_sill=1)
 
-            # Interior classroom dividing walls + shared classroom instances
-            for ri in range(1, n_rooms):
-                px = x0 + ri * rw
-                add_box(bm, px - WALL_INT * 0.5, px + WALL_INT * 0.5, room_y0 + WALL_EXT, room_y1 - WALL_EXT, fz0, fz1, mi=5)
+            # Interior dividing walls (skip on open_1f_corridor_wall 1F!) + shared room instances
+            if not (open_1f_corridor_wall and fi == 0):
+                for ri in range(1, n_rooms):
+                    px = x0 + ri * rw
+                    add_box(bm, px - WALL_INT * 0.5, px + WALL_INT * 0.5, room_y0 + WALL_EXT, room_y1 - WALL_EXT, fz0, fz1, mi=5)
 
-            if cls_mesh is not None and room_depth >= 5.2:
+            if populate_classrooms and room_depth >= 5.2:
                 sx = max(0.65, (rw - 0.65) / 8.4)
                 sy = max(0.65, (room_depth - 0.70) / 6.8)
                 sz = max(0.85, (fz1 - fz0) / 3.55)
                 for ri in range(n_rooms):
+                    r_kind = room_plan(fi, ri, n_rooms) if room_plan is not None else "classroom"
+                    if r_kind == "empty":
+                        continue
                     cx = x0 + (ri + 0.5) * rw
                     cy = 0.5 * (room_y0 + room_y1)
                     rot_z = 0.0 if corridor_side == "S" else math.pi
-                    place_classroom_instance(cls_mesh, f"{name}_Cls_F{fi + 1}_{ri + 1}", (cx, cy, fz0), rot_z, col, (sx, sy, sz))
-                    placed_cls += 1
+                    if r_kind == "restroom" and wc_mesh is not None:
+                        place_classroom_instance(wc_mesh, f"{name}_WC_F{fi + 1}_{ri + 1}", (cx, cy, fz0), rot_z, col, (sx, sy, sz))
+                    elif r_kind == "office" and off_mesh is not None:
+                        place_classroom_instance(off_mesh, f"{name}_Office_F{fi + 1}_{ri + 1}", (cx, cy, fz0), rot_z, col, (sx, sy, sz))
+                    elif cls_mesh is not None:
+                        place_classroom_instance(cls_mesh, f"{name}_Cls_F{fi + 1}_{ri + 1}", (cx, cy, fz0), rot_z, col, (sx, sy, sz))
+                        placed_cls += 1
 
         else:  # NS orientation
+            ta, tb = corridor_trim_u if corridor_trim_u is not None else (y0, y1)
             for side in ("W", "E"):
                 if corridor_side not in (side, "BOTH"):
                     continue
                 cx_edge = x0 + 0.20 if side == "W" else x1 - 0.20
                 for ri in range(n_rooms + 1):
                     cy = max(y0 + 0.22, min(y1 - 0.22, y0 + ri * rw))
+                    if cy < ta - 0.25 or cy > tb + 0.25:
+                        continue
                     add_box(bm, cx_edge - 0.20, cx_edge + 0.20, cy - 0.20, cy + 0.20, fz0, fz1, mi=0)
                 if fi >= 1:
                     if rail_style == "concrete":
                         px_a = x0 if side == "W" else x1 - 0.20
-                        add_box(bm, px_a, px_a + 0.20, y0, y1, fz0, fz0 + PARAPET_H, mi=0)
-                        add_box(bm, px_a - 0.03, px_a + 0.23, y0 - 0.03, y1 + 0.03, fz0 + PARAPET_H, fz0 + PARAPET_H + 0.08, mi=1)
+                        add_box(bm, px_a, px_a + 0.20, ta, tb, fz0, fz0 + PARAPET_H, mi=0)
+                        add_box(bm, px_a - 0.03, px_a + 0.23, ta - 0.03, tb + 0.03, fz0 + PARAPET_H, fz0 + PARAPET_H + 0.08, mi=1)
                     else:
                         rx = x0 + 0.14 if side == "W" else x1 - 0.14
-                        add_box(bm, rx - 0.10, rx + 0.10, y0, y1, fz0, fz0 + 0.14, mi=0)
-                        add_vertical_picket_railing(bm, (rx, y0 + 0.2), (rx, y1 - 0.2), fz0 + 0.14, height=1.02, step=0.30, mi=7)
+                        add_box(bm, rx - 0.10, rx + 0.10, ta, tb, fz0, fz0 + 0.14, mi=0)
+                        add_vertical_picket_railing(bm, (rx, ta + 0.2), (rx, tb - 0.2), fz0 + 0.14, height=1.02, step=0.30, mi=7)
 
             for side, wx in (("W", room_x0), ("E", room_x1)):
                 is_cor = corridor_side in (side, "BOTH")
@@ -1126,36 +1365,62 @@ def build_academic_wing(
                 for ri in range(n_rooms):
                     ry0 = y0 + ri * rw
                     ry1 = ry0 + rw
+                    r_kind = room_plan(fi, ri, n_rooms) if room_plan is not None else "classroom"
                     if is_cor:
-                        ops.append((ry0 + 0.55, ry0 + 1.55, fz0, dz1, "door"))
-                        ops.append((ry1 - 1.55, ry1 - 0.55, fz0, dz1, "door"))
-                        ops.append((ry0 + 2.05, ry1 - 2.05, wz0, wz1, "win"))
+                        if open_1f_corridor_wall and fi == 0:
+                            ops.append((ry0 + 0.65, ry1 - 0.65, fz0, fz1 - 0.25, "open"))
+                        else:
+                            ops.append((ry0 + 0.55, ry0 + 1.55, fz0, dz1, "door"))
+                            ops.append((ry1 - 1.55, ry1 - 0.55, fz0, dz1, "door"))
+                            ops.append((ry0 + 2.05, ry1 - 2.05, wz0, wz1, "win"))
+                            sx_p = wx - 0.04 if side == "W" else wx + 0.01
+                            if r_kind == "restroom":
+                                add_box(bm, sx_p, sx_p + 0.03, ry0 + 0.75, ry0 + 1.35, fz0 + 2.28, fz0 + 2.54, mi=16)
+                                add_box(bm, sx_p, sx_p + 0.03, ry1 - 1.35, ry1 - 0.75, fz0 + 2.28, fz0 + 2.54, mi=17)
+                            elif r_kind == "office":
+                                add_box(bm, sx_p, sx_p + 0.03, ry0 + 0.75, ry0 + 1.45, fz0 + 2.28, fz0 + 2.54, mi=15)
+                            if ri % 2 == 1 and r_kind == "classroom":
+                                hx_f = wx - 0.14 if side == "W" else wx + 0.01
+                                add_box(bm, hx_f, hx_f + 0.13, ry0 + 1.66, ry0 + 1.98, fz0 + 0.90, fz0 + 1.56, mi=14)
                     else:
                         ops.append((ry0 + 0.75, ry0 + rw * 0.46, wz0, wz1, "win"))
                         ops.append((ry0 + rw * 0.54, ry1 - 0.75, wz0, wz1, "win"))
                         if add_ac and fi >= 1:
                             ax = wx - 0.34 if side == "W" else wx + 0.04
                             add_box(bm, ax, ax + 0.32, ry0 + rw * 0.5 - 0.40, ry0 + rw * 0.5 + 0.40, fz0 + 0.25, fz0 + 0.80, mi=8)
+                ops = _merge_extra_ops(ops, side, fi)
                 add_punched_wall_segment(bm, y0, y1, c_in, c_out, fz0, fz1, ops, False, 0, 2, 3, mi_sill=9 if is_cor else 1, add_curtain_mi=10 if not is_cor else None)
 
-            for gy, c_in, c_out in ((y0, y0 + WALL_EXT, y0), (y1, y1 - WALL_EXT, y1)):
-                ops_g = [(room_x0 + 1.4, room_x1 - 1.4, wz0, wz1, "win")] if (gable_windows and room_depth > 4.2) else []
+            for gy, c_in, c_out, is_open in ((y0, y0 + WALL_EXT, y0, open_west_gable), (y1, y1 - WALL_EXT, y1, open_east_gable)):
+                if is_open:
+                    ops_g = [(room_x0 + 0.8, room_x1 - 0.8, fz0, fz1 - 0.28, "open")]
+                else:
+                    ops_g = [(room_x0 + 1.4, room_x1 - 1.4, wz0, wz1, "win")] if (gable_windows and room_depth > 4.2) else []
                 add_punched_wall_segment(bm, room_x0, room_x1, c_in, c_out, fz0, fz1, ops_g, True, 0, 2, 3, mi_sill=1)
 
-            for ri in range(1, n_rooms):
-                py = y0 + ri * rw
-                add_box(bm, room_x0 + WALL_EXT, room_x1 - WALL_EXT, py - WALL_INT * 0.5, py + WALL_INT * 0.5, fz0, fz1, mi=5)
+            if not (open_1f_corridor_wall and fi == 0):
+                for ri in range(1, n_rooms):
+                    py = y0 + ri * rw
+                    add_box(bm, room_x0 + WALL_EXT, room_x1 - WALL_EXT, py - WALL_INT * 0.5, py + WALL_INT * 0.5, fz0, fz1, mi=5)
 
-            if cls_mesh is not None and room_depth >= 5.2:
+            if populate_classrooms and room_depth >= 5.2:
                 sx = max(0.65, (rw - 0.65) / 8.4)
                 sy = max(0.65, (room_depth - 0.70) / 6.8)
                 sz = max(0.85, (fz1 - fz0) / 3.55)
                 for ri in range(n_rooms):
+                    r_kind = room_plan(fi, ri, n_rooms) if room_plan is not None else "classroom"
+                    if r_kind == "empty":
+                        continue
                     cx = 0.5 * (room_x0 + room_x1)
                     cy = y0 + (ri + 0.5) * rw
                     rot_z = math.pi * 0.5 if corridor_side == "E" else -math.pi * 0.5
-                    place_classroom_instance(cls_mesh, f"{name}_Cls_F{fi + 1}_{ri + 1}", (cx, cy, fz0), rot_z, col, (sx, sy, sz))
-                    placed_cls += 1
+                    if r_kind == "restroom" and wc_mesh is not None:
+                        place_classroom_instance(wc_mesh, f"{name}_WC_F{fi + 1}_{ri + 1}", (cx, cy, fz0), rot_z, col, (sx, sy, sz))
+                    elif r_kind == "office" and off_mesh is not None:
+                        place_classroom_instance(off_mesh, f"{name}_Office_F{fi + 1}_{ri + 1}", (cx, cy, fz0), rot_z, col, (sx, sy, sz))
+                    elif cls_mesh is not None:
+                        place_classroom_instance(cls_mesh, f"{name}_Cls_F{fi + 1}_{ri + 1}", (cx, cy, fz0), rot_z, col, (sx, sy, sz))
+                        placed_cls += 1
 
     obj = make_mesh_obj(bm, name, mats, col, cast_shadow=True)
     return obj, placed_cls

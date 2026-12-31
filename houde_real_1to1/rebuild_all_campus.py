@@ -23,6 +23,13 @@ def main():
     r2.main()
     r3.main()
     print("ALL_3_REBUILD_STAGES_COMPLETE")
+    # Also run upstream photo-match upgrades when present
+    for mod_name in ("upgrade_photo_match_cinematic_v2", "upgrade_east3_entrance_photo_match"):
+        mod_path = os.path.join(HERE, mod_name + ".py")
+        if os.path.exists(mod_path):
+            mod = __import__(mod_name)
+            mod.main()
+    print("UNIFIED_REBUILD_COMPLETE")
 
 
 if __name__ == "__main__":

@@ -232,6 +232,8 @@ def build_site_and_context(bank):
             segs_out.append((_lerp_pt(p0, p1, cur), p1))
         return segs_out, gate_pairs
 
+    cn_font = ac.find_cn_font()
+    secondary_gates = []
     for i in range(len(ac.CAMPUS_BOUNDARY) - 1):
         p0, p1 = ac.CAMPUS_BOUNDARY[i], ac.CAMPUS_BOUNDARY[i + 1]
         gate_pairs = []
@@ -241,17 +243,24 @@ def build_site_and_context(bank):
         elif i == 11:
             # 西2门 [-28.5, -21.5], 西1门 [21.5, 28.5], 西门 [166.5, 173.5] along S->N west boundary
             dy_e = p1[1] - p0[1]
-            gaps = [((ya - p0[1]) / dy_e, (yb - p0[1]) / dy_e) for ya, yb in ((-28.5, -21.5), (21.5, 28.5), (166.5, 173.5))]
+            specs = [((-28.5, -21.5), "西2门", "medium"), ((21.5, 28.5), "西1门", "medium"), ((166.5, 173.5), "西门", "standard")]
+            gaps = [((ya - p0[1]) / dy_e, (yb - p0[1]) / dy_e) for (ya, yb), _, _ in specs]
             segs, gate_pairs = _split_edge_by_gaps(p0, p1, gaps)
+            for gp, (_, lbl, sty) in zip(gate_pairs, specs):
+                secondary_gates.append((gp[0], gp[1], lbl, sty, "W"))
         elif i == 2:
             # 东北门: 7.0m gap centered at t=0.42 along NW->SE diagonal
             ln_d = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
             dt = 3.5 / ln_d
             segs, gate_pairs = _split_edge_by_gaps(p0, p1, [(0.42 - dt, 0.42 + dt)])
+            for gp in gate_pairs:
+                secondary_gates.append((gp[0], gp[1], "东北门", "standard", "NE"))
         elif i == 6:
             # 东门: Y in [-51.5, -44.5] along N->S east boundary (t(-44.5) < t(-51.5))
             dy_e = p1[1] - p0[1]
             segs, gate_pairs = _split_edge_by_gaps(p0, p1, [((-44.5 - p0[1]) / dy_e, (-51.5 - p0[1]) / dy_e)])
+            for gp in gate_pairs:
+                secondary_gates.append((gp[0], gp[1], "东门", "major", "E"))
         else:
             segs = [(p0, p1)]
         for a, b in segs:
@@ -262,7 +271,6 @@ def build_site_and_context(bank):
             ac.add_strip(bm, a, b, 0.42, 0.0, 0.85, mi=6)
             ac.add_strip(bm, a, b, 0.08, 2.38, 2.48, mi=7)
             ac.add_strip(bm, a, b, 0.08, 0.96, 1.04, mi=7)
-            # Vertical wrought-iron pickets so perimeter is a real school fence (not pasture rails!)
             n_pick = max(2, int(ln / 0.95))
             for pk in range(n_pick + 1):
                 tp = pk / n_pick
@@ -273,19 +281,106 @@ def build_site_and_context(bank):
                 px, py = a[0] + dx * t, a[1] + dy * t
                 ac.add_box(bm, px - 0.30, px + 0.30, py - 0.30, py + 0.30, 0.0, 2.70, mi=6)
                 ac.add_box(bm, px - 0.36, px + 0.36, py - 0.36, py + 0.36, 2.70, 2.86, mi=9)
-        # Secondary campus gate piers + dark wrought-iron double gate leaves spanning ~70% of each opening
-        for ga, gb in gate_pairs:
-            for px, py in (ga, gb):
-                ac.add_box(bm, px - 0.42, px + 0.42, py - 0.42, py + 0.42, 0.0, 3.10, mi=6)
-                ac.add_box(bm, px - 0.48, px + 0.48, py - 0.48, py + 0.48, 3.10, 3.30, mi=9)
-            for leaf_a, leaf_b in ((ga, _lerp_pt(ga, gb, 0.35)), (gb, _lerp_pt(gb, ga, 0.35))):
-                ac.add_strip(bm, leaf_a, leaf_b, 0.09, 0.25, 0.35, mi=7)
-                ac.add_strip(bm, leaf_a, leaf_b, 0.09, 2.28, 2.38, mi=7)
-                for pk in range(6):
-                    lp = _lerp_pt(leaf_a, leaf_b, pk / 5.0)
-                    ac.add_box(bm, lp[0] - 0.025, lp[0] + 0.025, lp[1] - 0.025, lp[1] + 0.025, 0.25, 2.38, mi=7)
 
     ac.make_mesh_obj(bm, "Site_Campus_Ground_Viaduct_Fence", mats, col, cast_shadow=True)
+
+    # Upgraded architectural secondary gates (东门 / 西1门 / 西2门 / 西门 / 东北门 — NO 金洲城侧门!)
+    g_mats = [
+        bank["east_white"],     # 0: guardhouse wall
+        bank["alum_dark"],      # 1: canopy / frame / iron gate
+        bank["glass_clear"],    # 2: kiosk glass
+        bank["trim_stone"],     # 3: piers & bollards
+        bank["plinth_dark"],    # 4: pier plinth & cap
+        bank["steel_silver"],   # 5: retractable electric gate
+        bank["sign_red"],       # 6: boom arm stripe
+        bank["bench_blue"],     # 7: pedestrian turnstile body
+        bank["concrete_plaza"], # 8: apron slab
+    ]
+    bm_g = bmesh.new()
+    for ga, gb, lbl, sty, facing in secondary_gates:
+        dx, dy = gb[0] - ga[0], gb[1] - ga[1]
+        ln = max(1.0, math.hypot(dx, dy))
+        ux, uy = dx / ln, dy / ln
+        # Outward normal pointing outside campus
+        if facing == "E":
+            nx, ny = -uy, ux
+            if nx < 0:
+                nx, ny = -nx, -ny
+        elif facing == "W":
+            nx, ny = -uy, ux
+            if nx > 0:
+                nx, ny = -nx, -ny
+        else:  # NE
+            nx, ny = -uy, ux
+            if nx + ny < 0:
+                nx, ny = -nx, -ny
+        rz = math.atan2(uy, ux)
+        mx, my = 0.5 * (ga[0] + gb[0]), 0.5 * (ga[1] + gb[1])
+        # Paved gate apron extending outside boundary
+        ac.add_box_rot(bm_g, mx + nx * 1.6, my + ny * 1.6, 0.03, ln + 2.8, 5.2, 0.08, rot_z=rz, mi=8)
+        # Tall stone gate piers
+        ph_g = 3.55 if sty == "major" else 3.25
+        for px, py in (ga, gb):
+            ac.add_box_rot(bm_g, px, py, 0.35, 0.92, 0.92, 0.70, rot_z=rz, mi=4)
+            ac.add_box_rot(bm_g, px, py, 0.70 + (ph_g - 0.70) * 0.5, 0.84, 0.84, ph_g - 0.70, rot_z=rz, mi=3)
+            ac.add_box_rot(bm_g, px, py, ph_g + 0.10, 0.98, 0.98, 0.22, rot_z=rz, mi=4)
+        # Security guardhouse positioned just inside next to pier A
+        kh = 3.15 if sty == "major" else 2.80
+        kw, kd = (3.8, 2.8) if sty == "major" else (2.5, 2.1)
+        kx = ga[0] - ux * (kw * 0.5 + 0.55) - nx * (kd * 0.5 + 0.25)
+        ky = ga[1] - uy * (kw * 0.5 + 0.55) - ny * (kd * 0.5 + 0.25)
+        ac.add_box_rot(bm_g, kx, ky, kh * 0.5, kw, kd, kh, rot_z=rz, mi=0)
+        ac.add_box_rot(bm_g, kx, ky, kh + 0.12, kw + 0.45, kd + 0.45, 0.26, rot_z=rz, mi=1)
+        ac.add_box_rot(bm_g, kx + nx * (kd * 0.5 + 0.02), ky + ny * (kd * 0.5 + 0.02), 1.65, kw * 0.70, 0.08, 1.15, rot_z=rz, mi=2)
+        # Overhead flat cantilevered gate canopy on major/medium gates + signage
+        if sty in ("major", "medium"):
+            cz_can = 4.25 if sty == "major" else 3.85
+            ac.add_box_rot(bm_g, mx, my, cz_can, ln + 2.2, 3.0, 0.34, rot_z=rz, mi=1)
+            ac.add_box_rot(bm_g, mx, my, cz_can + 0.22, ln + 2.4, 3.15, 0.16, rot_z=rz, mi=0)
+            # Support steel columns seated on piers
+            for px, py in (ga, gb):
+                ac.add_box_rot(bm_g, px, py, ph_g + 0.42, 0.26, 0.26, max(0.3, cz_can - ph_g), rot_z=rz, mi=1)
+        # Retractable stainless electric gate (major) or wrought-iron double gates + boom arm
+        if sty == "major":
+            for si in range(9):
+                t_s = 0.08 + si * 0.045
+                gx_s, gy_s = _lerp_pt(ga, gb, t_s)
+                ac.add_cyl(bm_g, gx_s, gy_s, 0.08, 1.68, 0.03, 0.03, segs=6, mi=5)
+            ac.add_box_rot(bm_g, _lerp_pt(ga, gb, 0.26)[0], _lerp_pt(ga, gb, 0.26)[1], 1.68, ln * 0.38, 0.08, 0.08, rot_z=rz, mi=5)
+            # Dedicated red-white boom barrier pedestal + horizontal arm across vehicle lane (clear of turnstiles!)
+            bp_x, bp_y = _lerp_pt(ga, gb, 0.62)
+            ac.add_box_rot(bm_g, bp_x + nx * 0.45, bp_y + ny * 0.45, 0.54, 0.36, 0.36, 1.08, rot_z=rz, mi=6)
+            ac.add_box_rot(bm_g, bp_x + nx * 0.45, bp_y + ny * 0.45, 1.10, 0.40, 0.40, 0.08, rot_z=rz, mi=0)
+            ac.add_box_rot(bm_g, bp_x - ux * 1.55 + nx * 0.45, bp_y - uy * 1.55 + ny * 0.45, 1.02, 3.1, 0.08, 0.10, rot_z=rz, mi=6)
+        else:
+            for leaf_a, leaf_b in ((ga, _lerp_pt(ga, gb, 0.34)), (gb, _lerp_pt(gb, ga, 0.34))):
+                ac.add_strip(bm_g, leaf_a, leaf_b, 0.09, 0.25, 0.35, mi=1)
+                ac.add_strip(bm_g, leaf_a, leaf_b, 0.09, 2.28, 2.38, mi=1)
+                for pk in range(6):
+                    lp = _lerp_pt(leaf_a, leaf_b, pk / 5.0)
+                    ac.add_box(bm_g, lp[0] - 0.025, lp[0] + 0.025, lp[1] - 0.025, lp[1] + 0.025, 0.25, 2.38, mi=1)
+        # Blue pedestrian turnstiles on major/medium gates
+        if sty in ("major", "medium"):
+            for ti in (0.78, 0.86, 0.94):
+                tx_t, ty_t = _lerp_pt(ga, gb, ti)
+                ac.add_box_rot(bm_g, tx_t - nx * 0.3, ty_t - ny * 0.3, 0.52, 0.22, 0.95, 0.96, rot_z=rz, mi=7)
+        # Protective granite bollards outside gate
+        n_bol = 4 if sty == "major" else 3
+        for bi in range(n_bol):
+            bt = 0.20 + 0.60 * (bi / max(1, n_bol - 1))
+            bx_b, by_b = _lerp_pt(ga, gb, bt)
+            ac.add_cyl(bm_g, bx_b + nx * 1.9, by_b + ny * 1.9, 0.05, 0.68, 0.14, 0.12, segs=10, mi=3)
+        # 3D Gate Sign Label facing outward
+        title = "厚德外国语学校·东门" if sty == "major" else lbl
+        cz_txt = (4.45 if sty == "major" else 4.02) if sty in ("major", "medium") else 3.55
+        rot_txt = (math.pi * 0.5, 0.0, math.atan2(ny, nx) + math.pi * 0.5)
+        ac.make_text_obj(
+            f"Gate_Sign_{lbl}", title,
+            (mx + nx * 1.62, my + ny * 1.62, cz_txt),
+            0.52 if sty == "major" else 0.46, 0.04, bank["sign_gold"], col,
+            rot=rot_txt, font=cn_font, space_char=1.18,
+        )
+    ac.make_mesh_obj(bm_g, "Site_Secondary_Gates", g_mats, col, cast_shadow=True)
 
     # 3. Surrounding southern-Chinese residential towers & Ganzhou Sports Center (west)
     ctx_mats = [m_tower_cream, m_tower_grey, m_tower_warm, bank["roof_beige"], bank["trim_stone"], m_stadium_silver, m_stadium_blue, bank["glass_dark"]]
@@ -574,6 +669,8 @@ def build_south_gate_and_confucius(bank):
         bank["bench_wood"],    # 18
         bank["tex_board_green"], # 19
         bank["trim_stone"],    # 20
+        bank["bench_blue"],    # 21: pedestrian turnstiles
+        bank["barrier_yellow"],# 22: movable safety barriers
     ]
 
     bm = bmesh.new()
@@ -607,12 +704,20 @@ def build_south_gate_and_confucius(bank):
     # Blue "兴国路 8" plaque mounted cleanly on the SOLID LEFT MASONRY PIER (NOT glass!)
     ac.add_uv_quad(bm, uv, (-58.08, gy - 0.46, 1.75), (-56.82, gy - 0.46, 1.75), (-56.82, gy - 0.46, 2.40), (-58.08, gy - 0.46, 2.40), mi=8)
 
-    # Wrought-iron pedestrian gate bridging guardhouse to left couplet pier
+    # Wrought-iron pedestrian gate bridging guardhouse to left couplet pier + Douyin-verified 3-lane blue turnstiles!
     ac.add_strip(bm, (-52.2, gy - 0.1), (-50.5, gy - 0.1), 0.08, 0.15, 0.23, mi=3)
     ac.add_strip(bm, (-52.2, gy - 0.1), (-50.5, gy - 0.1), 0.08, 2.25, 2.33, mi=3)
     for i in range(9):
         px = -52.1 + i * 0.19
         ac.add_cyl(bm, px, gy - 0.1, 0.15, 2.33, 0.025, 0.025, segs=6, mi=3)
+    for tx in (-52.0, -51.2, -50.4):
+        ac.add_box(bm, tx - 0.10, tx + 0.10, gy + 0.45, gy + 1.55, 0.08, 1.02, mi=21)
+        ac.add_box(bm, tx - 0.12, tx + 0.12, gy + 0.42, gy + 0.56, 1.02, 1.24, mi=4)
+    # Yellow-black movable safety barriers flanking driveway entrance
+    for bx in (-47.6, -37.2):
+        ac.add_box(bm, bx - 0.95, bx + 0.95, gy - 1.35, gy - 1.21, 0.08, 0.92, mi=22)
+        ac.add_box(bm, bx - 0.65, bx - 0.35, gy - 1.37, gy - 1.19, 0.08, 0.92, mi=3)
+        ac.add_box(bm, bx + 0.35, bx + 0.65, gy - 1.37, gy - 1.19, 0.08, 0.92, mi=3)
 
     # 2. Left Couplet Pier (sloping down to the LEFT!)
     add_slanted_pier(-50.5, -48.1, gy - 0.85, gy + 0.85, 4.45, 5.25)

@@ -559,9 +559,9 @@ def build_cinematic_upgrades():
     tree_positions = [
         # Right-midground lush canopy between Badminton Hall & Xingyao/East3
         (26.8, -32.0, 1.05), (27.4, -40.0, 1.15), (26.5, -48.5, 1.18), (22.0, -54.0, 1.08),
-        (16.0, -55.0, 1.12), (9.5, -52.0, 1.22), (3.5, -46.0, 1.10), (-2.5, -39.0, 1.16),
+        (16.0, -55.0, 1.12), (10.5, -55.5, 1.18), (17.8, -46.0, 1.10), (-11.2, -41.0, 1.12),
         (-9.0, -34.0, 1.08), (-15.0, -28.0, 1.12), (-23.0, -26.0, 1.05),
-        # Courtyard left edges (clear of badminton court lines)
+        # Courtyard left edges (clear of badminton & volleyball courts)
         (11.0, -31.5, 0.92), (4.5, -24.5, 0.98), (-3.0, -23.0, 0.95),
         (18.5, -63.0, 1.06), (27.0, -61.0, 1.14),
     ]
@@ -570,11 +570,12 @@ def build_cinematic_upgrades():
         o.location = (tx, ty, 0.05)
         o.rotation_euler = (0.0, 0.0, i * 1.37)
         o.scale = (sc, sc, sc * (0.94 + 0.12 * (i % 3)))
+        o.visible_shadow = False
         col.objects.link(o)
 
-    # B. Courtyard outdoor badminton court lines (matching bottom-left of IMG_20260501_191436.jpg)
+    # B. Courtyard outdoor badminton court lines (shifted south clear of user-confirmed volleyball court!)
     bm_lines = bmesh.new()
-    for cx, cy in ((13.5, -45.0), (13.5, -36.5)):
+    for cx, cy in ((13.5, -60.5),):
         hw, hl = 6.7, 3.05
         z0, z1 = 0.06, 0.085
         for p0, p1 in [
@@ -658,9 +659,9 @@ def build_cinematic_upgrades():
     mat_tower_beige = make_pbr_mat("Cine_Skyline_FortuneBeige", (0.58, 0.54, 0.48), rough=0.58)
     mat_tower_slot = make_pbr_mat("Cine_Skyline_DarkGlass", (0.09, 0.12, 0.16), rough=0.14, metallic=0.55)
     mat_tower_blue = make_pbr_mat("Cine_Skyline_SteppedBlue", (0.18, 0.24, 0.31), rough=0.22, metallic=0.45)
-    mat_led_amber = make_pbr_mat("Cine_Skyline_AmberLED", (1.0, 0.68, 0.24), rough=0.2, emit_col=(1.0, 0.66, 0.22), emit_str=12.0)
-    mat_led_gold = make_pbr_mat("Cine_Skyline_GoldCrown", (1.0, 0.80, 0.32), rough=0.2, emit_col=(1.0, 0.78, 0.28), emit_str=14.0)
-    mat_led_red = make_pbr_mat("Cine_Skyline_RedSign", (1.0, 0.12, 0.12), rough=0.2, emit_col=(1.0, 0.10, 0.10), emit_str=16.0)
+    mat_led_amber = make_pbr_mat("Cine_Skyline_AmberLED", (1.0, 0.68, 0.24), rough=0.2, emit_col=(1.0, 0.66, 0.22), emit_str=4.5)
+    mat_led_gold = make_pbr_mat("Cine_Skyline_GoldCrown", (1.0, 0.80, 0.32), rough=0.2, emit_col=(1.0, 0.78, 0.28), emit_str=5.2)
+    mat_led_red = make_pbr_mat("Cine_Skyline_RedSign", (1.0, 0.12, 0.12), rough=0.2, emit_col=(1.0, 0.10, 0.10), emit_str=5.5)
     mat_sign_dark = make_pbr_mat("Cine_Skyline_FortuneSign", (0.14, 0.10, 0.08), rough=0.4)
 
     bm_sky = bmesh.new()
@@ -716,7 +717,7 @@ def setup_twilight_world():
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputWorld")
     bg = nt.nodes.new("ShaderNodeBackground")
-    bg.inputs["Strength"].default_value = 1.65
+    bg.inputs["Strength"].default_value = 0.72
 
     tc = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
@@ -750,7 +751,7 @@ def setup_twilight_world():
         scene.view_settings.look = "AgX - Medium High Contrast"
     except Exception:
         pass
-    scene.view_settings.exposure = 0.15
+    scene.view_settings.exposure = -0.30
 
 
 def make_camera(name, loc, target, lens=28.0, col=None):

@@ -49,14 +49,25 @@ def build_east_bldg1(bank):
     col = ac.get_or_reset_collection("05A_EastBldg1_ModernNorth")
     total_cls = 0
 
-    for label, box in (("East1_WestWing", ac.EAST1_WEST), ("East1_MainWing", ac.EAST1_MAIN)):
-        _, n = ac.build_academic_wing(
-            label, box[0], box[1], box[2], box[3], floors=4, col=col, bank=bank,
-            orientation="EW", corridor_side="N", wall_mat_key="east_white", roof_mat_key="roof_beige",
-            rail_style="picket", window_frame_key="alum_dark", classroom_bay=8.6,
-            populate_classrooms=True, add_ac=False,
-        )
-        total_cls += n
+    # East1_WestWing & East1_MainWing (w/ 2F-4F open walk-through portals connecting to SKYBRIDGE_E12!)
+    _, n = ac.build_academic_wing(
+        "East1_WestWing", ac.EAST1_WEST[0], ac.EAST1_WEST[1], ac.EAST1_WEST[2], ac.EAST1_WEST[3],
+        floors=4, col=col, bank=bank, orientation="EW", corridor_side="N", wall_mat_key="east_white",
+        roof_mat_key="roof_beige", rail_style="picket", window_frame_key="alum_dark", classroom_bay=8.6,
+        populate_classrooms=True, add_ac=False,
+        room_plan=lambda fi, ri, nr: "office" if ri == 0 else "classroom",
+    )
+    total_cls += n
+
+    e1_ops = {"S": [(fi, 34.80, 38.35, ac.FLOOR_Z[fi], ac.FLOOR_Z[fi + 1] - ac.SLAB_T - 0.20, "open") for fi in (1, 2, 3)]}
+    _, n = ac.build_academic_wing(
+        "East1_MainWing", ac.EAST1_MAIN[0], ac.EAST1_MAIN[1], ac.EAST1_MAIN[2], ac.EAST1_MAIN[3],
+        floors=4, col=col, bank=bank, orientation="EW", corridor_side="N", wall_mat_key="east_white",
+        roof_mat_key="roof_beige", rail_style="picket", window_frame_key="alum_dark", classroom_bay=8.6,
+        populate_classrooms=True, add_ac=False, ext_wall_openings=e1_ops,
+        room_plan=lambda fi, ri, nr: "empty" if (ri == 0 and fi >= 1) else ("restroom" if ri == nr - 1 else ("office" if (ri == 0 and fi == 0) else "classroom")),
+    )
+    total_cls += n
 
     # North lobe (strictly inside beveled NE OSM boundary!)
     _, n = ac.build_academic_wing(
@@ -111,25 +122,45 @@ def build_east_bldg1(bank):
 
 
 def build_east_bldg2(bank):
-    """星耀楼 (East Bldg 2): 4F raised perimeter classroom ring surrounding a ROOFED lower recessed central hall (Z=11.6m)!"""
+    """星耀楼 (East Bldg 2): 1F GRAND CAFETERIA (40 instanced tables + 明厨亮灶 serving line!) + 2F-4F connected ring + lower recessed roof (Z=11.6m)!"""
     col = ac.get_or_reset_collection("05B_Xingyao_Hall_East2")
     ox0, ox1, oy0, oy1 = ac.EAST2_OUTER
     ix0, ix1, iy0, iy1 = ac.EAST2_INNER_COURT
     total_cls = 0
 
-    # 4 raised perimeter classroom wings rising to 4F (15.4m + parapet to 16.25m) around the lower sunken central roof!
+    # 2F-4F connected skybridge portals & 1F wide cafeteria entrances!
+    xy_n_ops = {
+        "N": (
+            [(0, 50.5, 58.5, 0.12, 3.40, "open")]
+            + [(fi, 34.80, 38.35, ac.FLOOR_Z[fi], ac.FLOOR_Z[fi + 1] - ac.SLAB_T - 0.20, "open") for fi in (1, 2, 3)]
+        )
+    }
+    xy_s_ops = {
+        "S": (
+            [(0, 50.5, 58.5, 0.12, 3.40, "open")]
+            + [(fi, 32.15, 35.40, ac.FLOOR_Z[fi], ac.FLOOR_Z[fi + 1] - ac.SLAB_T - 0.20, "open") for fi in (1, 2, 3)]
+        )
+    }
+    xy_w_ops = {"W": [(0, -31.0, -22.4, 0.12, 3.45, "open")]}
+
     wings = [
-        ("Xingyao_NorthBar", ox0, ox1, iy1, oy1, "EW", "S", 8.8),
-        ("Xingyao_SouthBar", ox0, ox1, oy0, iy0, "EW", "N", 8.8),
-        ("Xingyao_WestBar",  ox0, ix0, iy0, iy1, "NS", "E", 9.5),
-        ("Xingyao_EastBar",  ix1, ox1, iy0, iy1, "NS", "W", 9.5),
+        ("Xingyao_NorthBar", ox0, ox1, iy1, oy1, "EW", "S", 8.8, xy_n_ops, (ix0, ix1),
+         lambda fi, ri, nr: "empty" if (fi == 0 or ri == 0) else ("office" if ri == 1 else "classroom")),
+        ("Xingyao_SouthBar", ox0, ox1, oy0, iy0, "EW", "N", 8.8, xy_s_ops, (ix0, ix1),
+         lambda fi, ri, nr: "empty" if (fi == 0 or ri == 0) else "classroom"),
+        ("Xingyao_WestBar",  ox0, ix0, iy0, iy1, "NS", "E", 9.5, xy_w_ops, None,
+         lambda fi, ri, nr: "empty" if fi == 0 else ("office" if ri == 0 else "classroom")),
+        ("Xingyao_EastBar",  ix1, ox1, iy0, iy1, "NS", "W", 9.5, None, None,
+         lambda fi, ri, nr: "empty" if fi == 0 else ("restroom" if ri == 0 else "classroom")),
     ]
-    for label, x0, x1, y0, y1, ori, cs, bay in wings:
+    for label, x0, x1, y0, y1, ori, cs, bay, ex_ops, c_trim, rplan in wings:
         _, n = ac.build_academic_wing(
             label, x0, x1, y0, y1, floors=4, col=col, bank=bank,
             orientation=ori, corridor_side=cs, wall_mat_key="east_white", roof_mat_key="roof_beige",
             rail_style="picket", window_frame_key="alum_dark", classroom_bay=bay,
             populate_classrooms=True, add_ac=False,
+            ext_wall_openings=ex_ops, corridor_trim_u=c_trim,
+            open_corridor_ends=True, open_1f_corridor_wall=True, room_plan=rplan,
         )
         total_cls += n
 
@@ -141,50 +172,94 @@ def build_east_bldg2(bank):
         populate_classrooms=False, add_ac=False,
     )
 
-    # Capped & enclosed lower recessed central hall (Z=0..11.6m) w/ SOLID waterproof beige roof deck!
+    # Capped & enclosed lower recessed central hall (Z=0..11.6m) w/ SOLID waterproof beige roof deck + 1F GRAND CAFETERIA!
     mats = [
-        bank["east_white"],   # 0
-        bank["roof_beige"],   # 1
-        bank["alum_dark"],    # 2
-        bank["glass_clear"],  # 3
-        bank["trim_stone"],   # 4
-        bank["int_tile"],     # 5
-        bank["bench_wood"],   # 6
-        bank["steel_silver"], # 7
-        bank["ac_white"],     # 8
+        bank["east_white"],         # 0
+        bank["roof_beige"],         # 1
+        bank["alum_dark"],          # 2
+        bank["caf_sneeze_glass"],   # 3: sneeze-guard & open kitchen glazing
+        bank["trim_stone"],         # 4
+        bank["int_tile"],           # 5
+        bank["steel_silver"],       # 6: stainless counters, rails, sinks
+        bank["ac_white"],           # 7: rooftop vents & commercial ACs
+        bank["caf_counter_orange"], # 8: warm menu band / trays
+        bank["fin_lime"],           # 9: menu header accent
+        bank["fin_cyan"],           # 10: menu header accent
+        bank["int_led"],            # 11: cafeteria ceiling LEDs
+        bank["ceramic_white"],      # 12: handwashing basins
+        bank["sign_red"],           # 13: recycling/warning trim
     ]
     bm = bmesh.new()
-    # Ground-floor ivory tile + intermediate hall/cafeteria slabs (1F..3F indoor enclosed core!)
-    ac.add_box(bm, ix0 - 0.15, ix1 + 0.15, iy0 - 0.15, iy1 + 0.15, -0.10, 0.14, mi=5)
+    # Ground-floor ivory tile spanning entire hall + intermediate slabs (2F, 3F)
+    ac.add_box(bm, ox0 + 0.25, ox1 - 0.25, oy0 + 0.25, oy1 - 0.25, -0.10, 0.14, mi=5)
     for fi in (1, 2):
         fz = ac.FLOOR_Z[fi]
         ac.add_box(bm, ix0 - 0.15, ix1 + 0.15, iy0 - 0.15, iy1 + 0.15, fz - ac.SLAB_T, fz, mi=5)
-    # 1F cafeteria structural columns & neat grid of dining tables/benches under the recessed roof
-    for cx_c in (ix0 + 5.8, 0.5 * (ix0 + ix1), ix1 - 5.8):
-        for cy_c in (iy0 + 5.0, iy1 - 5.0):
-            ac.add_box(bm, cx_c - 0.25, cx_c + 0.25, cy_c - 0.25, cy_c + 0.25, 0.14, ac.FLOOR_Z[3] - ac.SLAB_T, mi=0)
-    for tx in (ix0 + 3.6, ix0 + 8.6, ix0 + 13.6, ix0 + 18.6):
-        for ty in (iy0 + 3.2, iy0 + 7.4, iy0 + 11.6, iy0 + 15.8):
-            ac.add_box(bm, tx - 1.1, tx + 1.1, ty - 0.52, ty + 0.52, 0.72, 0.78, mi=6)
-            ac.add_box(bm, tx - 1.0, tx + 1.0, ty - 0.88, ty - 0.58, 0.42, 0.47, mi=7)
-            ac.add_box(bm, tx - 1.0, tx + 1.0, ty + 0.58, ty + 0.88, 0.42, 0.47, mi=7)
+    # Structural columns aligned cleanly along north/south seating perimeter (central aisle 100% unobstructed!)
+    for cx_c in (47.4, 59.8):
+        for cy_c in (-31.6, -13.2):
+            ac.add_box(bm, cx_c - 0.26, cx_c + 0.26, cy_c - 0.26, cy_c + 0.26, 0.14, ac.FLOOR_Z[1] - ac.SLAB_T, mi=0)
+            ac.add_box(bm, cx_c - 0.29, cx_c + 0.29, cy_c - 0.29, cy_c + 0.29, 0.14, 1.15, mi=8)
+
+    # 1F Bright Ceiling LED light strips across central cafeteria
+    for lx in (42.5, 49.0, 55.5, 62.0):
+        for ly in (-35.0, -26.0, -17.0, -8.5):
+            ac.add_box(bm, lx - 1.4, lx + 1.4, ly - 0.12, ly + 0.12, 3.68, 3.74, mi=11)
+
+    # 32m East Serving Counter Line & Open Kitchen (明厨亮灶, X=[63.2..76.0], Y=[-38.5..-6.5])
+    ac.add_box(bm, 63.2, 64.5, -38.5, -6.5, 0.14, 0.96, mi=6)       # Stainless serving counter
+    ac.add_box(bm, 63.2, 63.4, -38.5, -6.5, 0.96, 1.62, mi=3)       # Sneeze-guard glass
+    ac.add_box(bm, 63.1, 63.2, -38.2, -6.8, 0.86, 0.92, mi=6)       # Tray slide rail
+    # Queue guide rail west of serving line
+    ac.add_vertical_picket_railing(bm, (61.2, -36.5), (61.2, -8.5), 0.14, height=0.92, step=1.8, mi=6)
+    # 10 colorful food-warmer tray bays + illuminated overhead menu bands + POS terminals
+    hdr_mis = (8, 9, 10)
+    for k in range(10):
+        ty = -37.0 + k * 3.1
+        ac.add_box(bm, 63.55, 64.25, ty - 0.95, ty + 0.95, 0.96, 1.06, mi=hdr_mis[k % 3])
+        ac.add_box(bm, 63.25, 63.50, ty - 1.25, ty - 1.05, 0.96, 1.24, mi=2)  # POS scanner
+        ac.add_box(bm, 63.15, 64.55, ty - 1.45, ty + 1.45, 2.55, 3.05, mi=hdr_mis[k % 3])
+        ac.add_box(bm, 63.12, 63.16, ty - 1.38, ty + 1.38, 2.62, 2.98, mi=11)
+    # Visible Open Kitchen (behind serving counter: prep tables, exhaust hoods & steam carts!)
+    ac.add_box(bm, 68.5, 70.0, -37.0, -8.0, 0.14, 0.92, mi=6)
+    ac.add_box(bm, 68.2, 70.4, -37.0, -8.0, 2.25, 2.95, mi=6)  # Overhead stainless exhaust hood
+    ac.add_box(bm, 73.2, 74.6, -34.0, -11.0, 0.14, 1.85, mi=6) # Steam carts / cooking line
+
+    # West Entry Handwashing Troughs (twin multi-faucet stainless sinks + commercial ACs)
+    for hy_s in (-35.5, -15.5):
+        ac.add_box(bm, 34.5, 36.2, hy_s - 2.2, hy_s + 2.2, 0.14, 0.80, mi=6)
+        ac.add_box(bm, 34.7, 36.0, hy_s - 2.0, hy_s + 2.0, 0.80, 0.88, mi=12)
+        for fi_s in (-1.4, -0.5, 0.5, 1.4):
+            ac.add_cyl(bm, 35.35, hy_s + fi_s, 0.88, 1.15, 0.025, 0.025, segs=6, mi=6)
+    # Commercial standing ACs
+    for ac_x, ac_y in ((34.2, -39.5), (34.2, -5.2), (61.5, -39.5), (61.5, -5.2)):
+        ac.add_box(bm, ac_x - 0.35, ac_x + 0.35, ac_y - 0.25, ac_y + 0.25, 0.14, 2.05, mi=7)
+    # SW Dish Return Station + 3 sorting bins
+    ac.add_box(bm, 34.6, 36.4, -42.5, -38.8, 0.14, 0.92, mi=6)
+    for bi, b_mi in enumerate((9, 10, 13)):
+        ac.add_box(bm, 36.8 + bi * 0.72, 37.4 + bi * 0.72, -42.3, -41.5, 0.14, 0.88, mi=b_mi)
+
+    # 40 Instanced 6-Seat Dining Tables (240 seats!) w/ wide central aisle Y=[-29.8..-22.0]
+    caf_mesh = ac.get_or_build_cafeteria_table_mesh(bank)
+    t_idx = 0
+    for tx in (39.6, 44.8, 50.0, 55.2):
+        for ty in (-39.0, -36.2, -33.4, -30.6, -21.2, -18.4, -15.6, -12.8, -10.0, -7.2):
+            t_idx += 1
+            ac.place_classroom_instance(caf_mesh, f"Xingyao_CafTable_{t_idx:02d}", (tx, ty, 0.14), 0.0, col)
 
     # SOLID WATERPROOF RECESSED CENTRAL ROOF DECK at Z = FLOOR_Z[3] (11.60m), ~4.65m lower than surrounding 4F ring!
     zr = ac.FLOOR_Z[3]
     ac.add_box(bm, ix0 - 0.15, ix1 + 0.15, iy0 - 0.15, iy1 + 0.15, zr - ac.SLAB_T, zr, mi=1)
-    # Perimeter flashing curbs around recessed flat roof basin
     ac.add_box(bm, ix0, ix1, iy0, iy0 + 0.28, zr, zr + 0.24, mi=4)
     ac.add_box(bm, ix0, ix1, iy1 - 0.28, iy1, zr, zr + 0.24, mi=4)
     ac.add_box(bm, ix0, ix0 + 0.28, iy0, iy1, zr, zr + 0.24, mi=4)
     ac.add_box(bm, ix1 - 0.28, ix1, iy0, iy1, zr, zr + 0.24, mi=4)
-    # Subtle expansion joint ribs across the matte sandy-beige waterproof deck
     for rx in (ix0 + 5.8, ix0 + 11.6, ix0 + 17.4):
         ac.add_box(bm, rx - 0.08, rx + 0.08, iy0 + 0.28, iy1 - 0.28, zr, zr + 0.06, mi=4)
     for ry in (iy0 + 6.5, iy0 + 13.0):
         ac.add_box(bm, ix0 + 0.28, ix1 - 0.28, ry - 0.08, ry + 0.08, zr, zr + 0.06, mi=4)
-    # 4 compact rooftop mechanical exhaust/vent boxes on recessed deck
     for vx, vy in ((ix0 + 2.4, iy0 + 2.4), (ix1 - 2.4, iy0 + 2.4), (ix0 + 2.4, iy1 - 2.4), (ix1 - 2.4, iy1 - 2.4)):
-        ac.add_box(bm, vx - 0.85, vx + 0.85, vy - 0.65, vy + 0.65, zr, zr + 0.85, mi=8)
+        ac.add_box(bm, vx - 0.85, vx + 0.85, vy - 0.65, vy + 0.65, zr, zr + 0.85, mi=7)
 
     # Single crisp West main entrance portico (Y=[-32.2, -21.2])
     ac.add_box(bm, ox0 - 2.9, ox0, -32.2, -21.2, 4.0, 4.55, mi=0)
@@ -194,11 +269,26 @@ def build_east_bldg2(bank):
     ac.add_box(bm, ox0 - 2.8, ox0, -32.2, -21.2, 0.0, 0.22, mi=4)
 
     ac.make_mesh_obj(bm, "Xingyao_RecessedRoof_Cafeteria_Portico", mats, col, cast_shadow=True)
-    # 3D signage facing west courtyard
+    cn_font = ac.find_cn_font()
     ac.make_text_obj(
         "Xingyao_Hall_Sign", "星耀楼", (ox0 - 0.14, -22.4, ac.FLOOR_Z[4] + 1.45),
-        1.55, 0.10, bank["sign_red"], col, rot=(math.pi * 0.5, 0.0, -math.pi * 0.5), font=ac.find_cn_font(),
+        1.55, 0.10, bank["sign_red"], col, rot=(math.pi * 0.5, 0.0, -math.pi * 0.5), font=cn_font,
     )
+    ac.make_text_obj(
+        "Xingyao_Cafeteria_Sign", "学生食堂", (63.10, -26.0, 3.30),
+        0.58, 0.04, bank["sign_red"], col, rot=(math.pi * 0.5, 0.0, -math.pi * 0.5), font=cn_font, space_char=1.3,
+    )
+    # 5 warm bright interior AREA fill lights inside 1F Grand Cafeteria
+    for lx, ly, en in ((43.5, -26.0, 240.0), (53.5, -26.0, 240.0), (61.5, -26.0, 220.0), (62.5, -33.5, 190.0), (62.5, -14.5, 190.0)):
+        ld = bpy.data.lights.new("Light_Cafeteria_1F", type="AREA")
+        ld.energy = en
+        ld.shape = "RECTANGLE"
+        ld.size = 3.6
+        ld.size_y = 4.6
+        ld.color = (1.0, 0.94, 0.84)
+        lo = bpy.data.objects.new("Light_Cafeteria_1F", ld)
+        lo.location = (lx, ly, 3.55)
+        col.objects.link(lo)
     return total_cls
 
 
@@ -209,18 +299,24 @@ def build_east_bldg3(bank):
     ix0, ix1, iy0, iy1 = ac.EAST3_INNER_COURT
     total_cls = 0
 
+    e3_n_ops = {"N": [(fi, 32.15, 35.40, ac.FLOOR_Z[fi], ac.FLOOR_Z[fi + 1] - ac.SLAB_T - 0.20, "open") for fi in (1, 2, 3)]}
     wings = [
-        ("East3_NorthBar", ox0, ox1, iy1, oy1, "EW", "S", 9.0),
-        ("East3_SouthBar", ox0, ox1, oy0, iy0, "EW", "N", 9.0),
-        ("East3_WestBar",  ox0, ix0, iy0, iy1, "NS", "E", 8.8),
-        ("East3_EastBar",  ix1, ox1, iy0, iy1, "NS", "W", 8.8),
+        ("East3_NorthBar", ox0, ox1, iy1, oy1, "EW", "S", 9.0, e3_n_ops, (ix0, ix1),
+         lambda fi, ri, nr: "empty" if (ri == 0 and fi >= 1) else ("office" if ri == 1 else "classroom")),
+        ("East3_SouthBar", ox0, ox1, oy0, iy0, "EW", "N", 9.0, None, (ix0, ix1),
+         lambda fi, ri, nr: "office" if ri == 0 else "classroom"),
+        ("East3_WestBar",  ox0, ix0, iy0, iy1, "NS", "E", 8.8, None, None,
+         lambda fi, ri, nr: "classroom"),
+        ("East3_EastBar",  ix1, ox1, iy0, iy1, "NS", "W", 8.8, None, None,
+         lambda fi, ri, nr: "restroom" if ri == 0 else "classroom"),
     ]
-    for label, x0, x1, y0, y1, ori, cs, bay in wings:
+    for label, x0, x1, y0, y1, ori, cs, bay, ex_ops, c_trim, rplan in wings:
         _, n = ac.build_academic_wing(
             label, x0, x1, y0, y1, floors=4, col=col, bank=bank,
             orientation=ori, corridor_side=cs, wall_mat_key="east_white", roof_mat_key="roof_beige",
             rail_style="picket", window_frame_key="alum_dark", classroom_bay=bay,
             populate_classrooms=True, add_ac=False,
+            ext_wall_openings=ex_ops, corridor_trim_u=c_trim, open_corridor_ends=True, room_plan=rplan,
         )
         total_cls += n
 
@@ -382,8 +478,8 @@ def build_botanical_trees_and_props(bank):
     courtyard_pts = [
         # East 1<->2 signature trees
         (46.0, 5.5, 1.02), (46.0, 18.2, 0.96),
-        # Qiusuo North & Central courtyards (clear of walkways!)
-        (-74.0, -29.0, 0.92), (-42.0, -29.0, 0.95), (-9.0, -29.0, 0.90),
+        # Qiusuo North & Dormitory courtyard perimeter shade trees (clear of Yellow ping-pong & Orange volleyball!)
+        (-74.0, -29.0, 0.92), (-64.5, -25.0, 0.90), (-19.5, -25.0, 0.90), (-9.0, -29.0, 0.90),
         # East 2<->3 open eastern garden
         (48.0, -56.5, 0.95), (63.5, -56.5, 1.00), (74.0, -56.5, 0.88),
         # West & Track edges
@@ -397,17 +493,56 @@ def build_botanical_trees_and_props(bank):
         place(m_s_red if i % 2 == 0 else m_s_grn, f"Shrub_Axis_W_{i}", -49.1, sy, 0.55, 0.95, i * 0.7)
         place(m_s_grn if i % 2 == 0 else m_s_red, f"Shrub_Axis_E_{i}", -34.3, sy, 0.55, 0.95, i * 0.9)
 
-    # Campus props: blue-orange outdoor ping-pong tables, courtyard benches & 2 yellow school buses (campus_202302.jpg!)
-    mats = [bank["tt_blue"], bank["tt_orange"], bank["ac_white"], bank["bench_wood"], bank["alum_dark"], bank["bus_yellow"], bank["glass_dark"]]
+    # Campus props: Yellow-box 10 ping-pong tables, dorm drying racks, benches, light poles & yellow school buses!
+    mats = [bank["tt_blue"], bank["tt_orange"], bank["ac_white"], bank["bench_wood"], bank["alum_dark"], bank["bus_yellow"], bank["glass_dark"], bank["steel_silver"], bank["concrete_plaza"]]
     bm_p = bmesh.new()
-    for ppx, ppy in ((-45.5, -36.5), (-41.0, -36.5), (-36.5, -36.5)):
-        ac.add_box(bm_p, ppx - 1.37, ppx + 1.37, ppy - 0.76, ppy + 0.76, 0.72, 0.80, mi=0)
-        ac.add_box(bm_p, ppx - 0.04, ppx + 0.04, ppy - 0.82, ppy + 0.82, 0.80, 0.96, mi=2)
-        ac.add_box(bm_p, ppx - 1.10, ppx + 1.10, ppy - 0.55, ppy + 0.55, 0.05, 0.72, mi=1)
+    # Yellow-box dedicated hardcourt pad (X=[-58.0, -25.0], Y=[-38.5, -24.5]) + 10 blue-orange outdoor ping-pong tables (2x5)
+    ac.add_box(bm_p, -58.0, -25.0, -38.5, -24.5, 0.04, 0.085, mi=8)
+    for ppy in (-35.5, -28.0):
+        for ppx in (-54.0, -47.8, -41.6, -35.4, -29.2):
+            ac.add_box(bm_p, ppx - 1.37, ppx + 1.37, ppy - 0.76, ppy + 0.76, 0.72, 0.80, mi=0)
+            ac.add_box(bm_p, ppx - 0.04, ppx + 0.04, ppy - 0.82, ppy + 0.82, 0.80, 0.96, mi=2)
+            ac.add_box(bm_p, ppx - 1.35, ppx + 1.35, ppy - 0.025, ppy + 0.025, 0.80, 0.808, mi=2)
+            ac.add_box(bm_p, ppx - 1.10, ppx + 1.10, ppy - 0.55, ppy + 0.55, 0.085, 0.72, mi=1)
+    # Dormitory stainless quilt/clothes drying racks (晒被架) south of 1号 & 2号宿舍楼
+    for rx0, rx1 in ((-78.0, -66.0), (-28.0, -16.0)):
+        ry_d = -20.8
+        for rx_p in (rx0, 0.5 * (rx0 + rx1), rx1):
+            ac.add_cyl(bm_p, rx_p, ry_d, 0.05, 1.48, 0.04, 0.04, segs=8, mi=7)
+        ac.add_box(bm_p, rx0, rx1, ry_d - 0.035, ry_d + 0.035, 1.42, 1.48, mi=7)
+        ac.add_box(bm_p, rx0, rx1, ry_d - 0.025, ry_d + 0.025, 1.02, 1.07, mi=7)
+    # Courtyard benches & slender light poles
     for bx in (-63.0, -49.0, -34.0, -20.0):
         ac.add_box(bm_p, bx - 0.9, bx + 0.9, -40.8, -40.25, 0.44, 0.52, mi=3)
         ac.add_box(bm_p, bx - 0.78, bx - 0.66, -40.75, -40.3, 0.05, 0.44, mi=4)
         ac.add_box(bm_p, bx + 0.66, bx + 0.78, -40.75, -40.3, 0.05, 0.44, mi=4)
+    for lx, ly in ((-58.8, -31.5), (-24.2, -31.5), (-9.2, -44.5), (16.2, -44.5)):
+        ac.add_cyl(bm_p, lx, ly, 0.05, 4.6, 0.07, 0.05, segs=8, mi=4)
+        ac.add_box(bm_p, lx - 0.28, lx + 0.28, ly - 0.14, ly + 0.14, 4.55, 4.72, mi=2)
+
+    # Orange-box regulation outdoor volleyball court (18m x 9m court, 23m x 14m pad centered at (3.5, -44.5)!)
+    vb_mats = [bank["badminton_green"], bank["tt_orange"], bank["badminton_line"], bank["bench_blue"], bank["alum_dark"]]
+    bm_vb = bmesh.new()
+    vcx, vcy = 3.5, -44.5
+    ac.add_box(bm_vb, vcx - 11.5, vcx + 11.5, vcy - 7.0, vcy + 7.0, 0.04, 0.09, mi=1)  # Terracotta run-off pad
+    ac.add_box(bm_vb, vcx - 9.0, vcx + 9.0, vcy - 4.5, vcy + 4.5, 0.09, 0.12, mi=0)    # Green playing surface
+    for p0, p1 in (
+        ((vcx - 9.0, vcy - 4.5), (vcx + 9.0, vcy - 4.5)),
+        ((vcx - 9.0, vcy + 4.5), (vcx + 9.0, vcy + 4.5)),
+        ((vcx - 9.0, vcy - 4.5), (vcx - 9.0, vcy + 4.5)),
+        ((vcx + 9.0, vcy - 4.5), (vcx + 9.0, vcy + 4.5)),
+        ((vcx, vcy - 4.5), (vcx, vcy + 4.5)),
+        ((vcx - 3.0, vcy - 4.5), (vcx - 3.0, vcy + 4.5)),
+        ((vcx + 3.0, vcy - 4.5), (vcx + 3.0, vcy + 4.5)),
+    ):
+        ac.add_strip(bm_vb, p0, p1, 0.08, 0.12, 0.14, mi=2)
+    for sy in (-5.05, 5.05):
+        ac.add_cyl(bm_vb, vcx, vcy + sy, 0.09, 2.54, 0.055, 0.055, segs=10, mi=3)
+    ac.add_box(bm_vb, vcx - 0.03, vcx + 0.03, vcy - 5.0, vcy + 5.0, 2.38, 2.45, mi=2)   # Top net tape
+    ac.make_mesh_obj(bm_vb, "DormCourtyard_Volleyball_Court", vb_mats, col, cast_shadow=True)
+    bm_vbn = bmesh.new()
+    ac.add_box(bm_vbn, vcx - 0.015, vcx + 0.015, vcy - 4.95, vcy + 4.95, 1.45, 2.40, mi=0)
+    ac.make_mesh_obj(bm_vbn, "DormCourtyard_Volleyball_Net", [bank["badminton_net"]], col, cast_shadow=False)
     # Circular stone tree pits for East 1<->2 signature trees (official_banner_202504_a.jpg!)
     mats_pit = [bank["east_white"], bank["brick_dark"]]
     bm_pit = bmesh.new()

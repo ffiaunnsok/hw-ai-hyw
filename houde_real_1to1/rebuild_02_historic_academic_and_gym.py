@@ -37,12 +37,19 @@ def build_qiusuo_hall(bank):
     cx = 0.5 * (x0 + x1)
 
     # Core 5F hollow academic wing with instanced classrooms & north open corridor (real-world 5F towers 1 floor above 4F SW/SE wings!)
+    def _qiusuo_room_plan(fi, ri, n_rooms):
+        if ri == 0:
+            return "restroom"
+        if ri == n_rooms - 1:
+            return "office"
+        return "classroom"
+
     _, n_cls = ac.build_academic_wing(
         "Qiusuo_Main_Shell", x0 + 2.8, x1 - 2.8, y0, y1, floors=5, col=col, bank=bank,
         orientation="EW", corridor_side="N", wall_mat_key="cream_wall", roof_mat_key="roof_dark",
         rail_style="concrete", window_frame_key="alum_bronze", classroom_bay=8.6,
         populate_classrooms=True, add_ac=True, gable_windows=False, open_west_corridor_end=True,
-        skip_west_first_door=True,
+        skip_west_first_door=True, room_plan=_qiusuo_room_plan,
     )
 
     # South ceremonial 5-bay deep recessed semicircular-arched open loggia + flush rounded turrets + 1F portico!
@@ -207,8 +214,7 @@ def build_qiusuo_hall(bank):
     ac.make_text_obj("Qiusuo_RoofText_Left", "厚德博学", (cx - 10.6, ya - 0.18, z_top + 1.95), 1.60, 0.14, bank["sign_red"], col, font=cn_font, space_char=1.25)
     ac.make_text_obj("Qiusuo_RoofText_Right", "文化天下", (cx + 10.6, ya - 0.18, z_top + 1.95), 1.60, 0.14, bank["sign_red"], col, font=cn_font, space_char=1.25)
 
-    # Warm subtle interior AREA fill lights inside 2F showcase classroom for real_22 rendering
-    # Classroom 2F bay center (index 2 of 5 rooms inside x0+2.8..x1-2.8)
+    # Warm subtle interior AREA fill lights inside 2F showcase classroom (bay 2), restroom (bay 0) & teacher office (bay 4)
     room_w = ((x1 - 2.8) - (x0 + 2.8)) / 5.0
     cls_cx = (x0 + 2.8) + 2.5 * room_w
     cls_cy = 0.5 * (y0 + (y1 - ac.CORRIDOR_W))
@@ -221,6 +227,17 @@ def build_qiusuo_hall(bank):
         ld.color = (1.0, 0.98, 0.93)
         lo = bpy.data.objects.new("Light_Showcase_Classroom", ld)
         lo.location = (lx, cls_cy, ac.FLOOR_Z[1] + 3.42)
+        col.objects.link(lo)
+    for b_idx, l_name, en in ((0, "Light_Showcase_Restroom", 220.0), (4, "Light_Showcase_Office", 220.0)):
+        bcx = (x0 + 2.8) + (b_idx + 0.5) * room_w
+        ld = bpy.data.lights.new(l_name, type="AREA")
+        ld.energy = en
+        ld.shape = "RECTANGLE"
+        ld.size = 2.8
+        ld.size_y = 3.8
+        ld.color = (1.0, 0.97, 0.92)
+        lo = bpy.data.objects.new(l_name, ld)
+        lo.location = (bcx, cls_cy, ac.FLOOR_Z[1] + 3.42)
         col.objects.link(lo)
 
     return n_cls, (cls_cx, cls_cy, ac.FLOOR_Z[1])
@@ -236,11 +253,17 @@ def build_sw_se_wings(bank):
         ("SE_Wing_ZhiShan", ac.OSM_SE_WING, ac.OSM_SE_WING[0], "tex_motto_se", "至", "善"),
     ):
         x0, x1, y0, y1 = box
+        is_sw = label.startswith("SW_")
+        def _wing_plan(fi, ri, n_rooms, _sw=is_sw):
+            if _sw:
+                return "restroom" if ri == n_rooms - 1 else ("office" if ri == 0 else "classroom")
+            return "restroom" if ri == 0 else ("office" if ri == n_rooms - 1 else "classroom")
         _, n = ac.build_academic_wing(
             label, x0, x1, y0, y1, floors=4, col=col, bank=bank,
             orientation="EW", corridor_side="S", wall_mat_key="cream_wall", roof_mat_key="roof_dark",
             rail_style="concrete", window_frame_key="alum_bronze", classroom_bay=8.9,
             populate_classrooms=True, add_ac=True, gable_windows=True,
+            room_plan=_wing_plan,
         )
         total_cls += n
 
@@ -282,24 +305,33 @@ def build_twin_cloister_connector_shangde(bank):
     total_dorms = 0
 
     # 1. Two STRICTLY SEPARATED 4F Student Dormitories (OSM 973975671 & 973975670 — ZERO fake skybridges!)
-    for label, box in (("Dormitory_West_4F", ac.OSM_TWIN_W), ("Dormitory_East_4F", ac.OSM_TWIN_E)):
+    cn_font = ac.find_cn_font()
+    for label, box, d_title in (
+        ("Dormitory_West_4F", ac.OSM_TWIN_W, "1号宿舍楼"),
+        ("Dormitory_East_4F", ac.OSM_TWIN_E, "2号宿舍楼"),
+    ):
         _, nd = ac.build_dormitory_wing(
             label, box[0], box[1], box[2], box[3], floors=4, col=col, bank=bank,
             wall_mat_key="cream_wall", roof_mat_key="roof_dark", dorm_bay=4.73,
         )
+        ac.make_text_obj(
+            f"{label}_Sign", d_title, (0.5 * (box[0] + box[1]), box[2] - 1.50, 4.02),
+            0.55, 0.04, bank["sign_gold"], col, font=cn_font, space_char=1.18,
+        )
         total_dorms += nd
 
-    # 2. Stepped 3F Elementary School (OSM Way 973975672 + user red outline: west small & east wide south-protruding wings!)
-    for label, box, bay in (
-        ("Elementary_WestWing_3F", ac.ELEM_WEST, 10.5),
-        ("Elementary_MidWing_3F",  ac.ELEM_MID,  9.0),
-        ("Elementary_EastWing_3F", ac.ELEM_EAST, 9.0),
+    # 2. Stepped 3F Elementary School (3 seamlessly connected segments + restrooms & teacher offices!)
+    for label, box, bay, ow_g, oe_g, oc_e, rplan in (
+        ("Elementary_WestWing_3F", ac.ELEM_WEST, 10.5, False, True,  False, lambda fi, ri, nr: "office" if ri == 0 else "classroom"),
+        ("Elementary_MidWing_3F",  ac.ELEM_MID,   9.0, True,  True,  True,  lambda fi, ri, nr: "restroom" if ri == 0 else ("office" if ri == nr - 1 else "classroom")),
+        ("Elementary_EastWing_3F", ac.ELEM_EAST,  9.0, True,  False, False, lambda fi, ri, nr: "restroom" if ri == nr - 1 else "classroom"),
     ):
         _, n = ac.build_academic_wing(
             label, box[0], box[1], box[2], box[3], floors=3, col=col, bank=bank,
             orientation="EW", corridor_side="S", wall_mat_key="cream_wall", roof_mat_key="roof_cream",
             rail_style="concrete", window_frame_key="alum_bronze", classroom_bay=bay,
             populate_classrooms=True, add_ac=True, gable_windows=False,
+            open_west_gable=ow_g, open_east_gable=oe_g, open_corridor_ends=oc_e, room_plan=rplan,
         )
         total_cls += n
 
@@ -558,6 +590,7 @@ def build_twin_cloister_connector_shangde(bank):
         orientation="NS", corridor_side="E", wall_mat_key="east_white", roof_mat_key="roof_dark",
         rail_style="picket", window_frame_key="alum_dark", classroom_bay=9.1,
         populate_classrooms=True, add_ac=True,
+        room_plan=lambda fi, ri, nr: "restroom" if ri == nr - 1 else ("office" if (ri == 0 and fi < 2) else "classroom"),
     )
     total_cls += n
     bm_sd = bmesh.new()
