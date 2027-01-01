@@ -54,7 +54,7 @@ def setup_scene_and_lighting():
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE"
     if hasattr(scene.eevee, "shadow_pool_size"):
-        scene.eevee.shadow_pool_size = "512"
+        scene.eevee.shadow_pool_size = "1024"
     if hasattr(scene.eevee, "shadow_resolution_scale"):
         scene.eevee.shadow_resolution_scale = 0.85
 
@@ -85,8 +85,8 @@ def setup_scene_and_lighting():
 
     cam_d = bpy.data.cameras.new("Cam_Real_Main")
     cam_d.lens = 26.0
-    cam_d.clip_start = 0.2
-    cam_d.clip_end = 2500.0
+    cam_d.clip_start = 0.5
+    cam_d.clip_end = 1800.0
     cam_o = bpy.data.objects.new("Cam_Real_Main", cam_d)
     col_cam.objects.link(cam_o)
     scene.camera = cam_o
@@ -122,8 +122,9 @@ def add_tower(bm, uv, x0, x1, y0, y1, h, mi_side, mi_roof, mi_trim):
 def build_site_and_context(bank):
     col = ac.get_or_reset_collection("01_Site_Terrain_Roads_Context")
 
-    m_asphalt = ac.pbr_mat("Arch_Road_Asphalt", (0.14, 0.145, 0.155), (0.20, 0.205, 0.215), rough=0.76, noise_scale=36.0)
+    m_asphalt = bank["asphalt_pbr"]
     m_line_w = ac.pbr_mat("Arch_Paint_White", (0.92, 0.92, 0.90), None, rough=0.52)
+    m_line_y = ac.pbr_mat("Arch_Paint_Yellow", (0.92, 0.68, 0.10), None, rough=0.48)
     m_viaduct = ac.pbr_mat("Arch_Viaduct_Concrete", (0.56, 0.57, 0.58), (0.64, 0.65, 0.66), rough=0.72, noise_scale=20.0)
     m_stadium_silver = ac.pbr_mat("Arch_Stadium_WavySilver", (0.74, 0.77, 0.80), (0.84, 0.86, 0.89), rough=0.32, metallic=0.58)
     m_stadium_blue = ac.pbr_mat("Arch_Stadium_BlueRim", (0.14, 0.34, 0.62), None, rough=0.40, metallic=0.30)
@@ -144,6 +145,7 @@ def build_site_and_context(bank):
         m_viaduct,               # 8
         bank["plinth_dark"],     # 9
         m_park_green,            # 10
+        m_line_y,                # 11
     ]
 
     # 1. Vast horizon urban ground (visible_shadow=False saves shadow pool!)
@@ -154,47 +156,86 @@ def build_site_and_context(bank):
     ac.add_box(bm_hor, -75.0, 48.0, -250.0, -172.0, ac.Z_WORLD_GROUND, -0.08, mi=10)
     ac.make_mesh_obj(bm_hor, "Site_Horizon_Ground", mats, col, cast_shadow=False)
 
-    # 2. Exact OSM campus slab, zoned hardscape, roads, Xingguo Rd SOUTH elevated viaduct & perimeter fence
+    # 2. Exact OSM campus slab, non-overlapping zoned hardscape, COMPLETE campus road/footpath network & Xingguo Rd
+    # Every horizontal layer is cleanly separated by >= 3-4cm and trimmed non-overlapping -> ZERO Z-fighting!
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
     ac.add_poly_prism(bm, ac.CAMPUS_BOUNDARY, ac.Z_WORLD_GROUND, ac.Z_CAMPUS_BASE, mi_side=6, mi_top=0)
 
-    # South ceremonial slate-blue flagstone avenue (South Gate -> Confucius Plaza -> Qiusuo)
-    z_pl = ac.Z_ROADS_PLAZAS
+    z_pl = ac.Z_ROADS_PLAZAS       # 0.060m: granite plazas & courtyards
+    z_rd = ac.Z_ROAD_SURFACE       # 0.095m: asphalt roads cleanly above plazas (+3.5cm)
+    z_mk = z_rd + 0.018            # 0.113m: crisp white/yellow road lane markings (+1.8cm)
+    z_walk = z_rd + 0.030          # 0.125m: raised granite sidewalks & OSM footpaths (+3.0cm)
+    z_curb = z_walk + 0.020        # 0.145m: stone curbs
+
+    # A) Non-overlapping zoned campus granite plazas (strictly inside campus — NO municipal asphalt inside school!)
+    ac.add_box(bm, -99.4, -50.6, -129.0, -82.5, ac.Z_CAMPUS_BASE, z_pl, mi=0)       # SW bus parking / entrance plaza
+    ac.add_box(bm, -32.8, 25.6, -129.0, -82.5, ac.Z_CAMPUS_BASE, z_pl, mi=1)        # SE basketball & entrance plaza
+    ac.add_box(bm, -99.4, 24.4, -66.2, -57.5, ac.Z_CAMPUS_BASE, z_pl, mi=1)         # South-middle cross plaza
+    ac.add_box(bm, -99.4, 24.4, -43.8, -18.4, ac.Z_CAMPUS_BASE, z_pl, mi=1)         # Qiusuo North courtyard
+    ac.add_box(bm, -99.4, 24.4, -3.6, 4.3, ac.Z_CAMPUS_BASE, z_pl, mi=1)            # Cloister south promenade
+    ac.add_box(bm, -99.4, 24.4, 18.9, 28.5, ac.Z_CAMPUS_BASE, z_pl, mi=1)           # Cloister-to-Track apron
+
+    # B) Building-free INTERNAL campus pedestrian walkways (light granite paving + stone borders, ZERO asphalt/yellow lines!)
+    # 1. South-central internal granite promenade between SE Wing (x1=17.53) and East Bldg 3 (x0=26.20)
+    ac.add_box(bm, 18.5, 25.5, -129.0, -70.0, z_pl, z_walk, mi=1)
+    ac.add_box(bm, 18.3, 18.5, -129.0, -70.0, z_pl, z_curb, mi=6)
+    ac.add_box(bm, 25.5, 25.7, -129.0, -70.0, z_pl, z_curb, mi=6)
+    # 2. Central N-S internal granite promenade between Badminton Hall (x1=24.38) and East Bldg 2 / Skybridge (x0=31.20),
+    #    stopping cleanly at Y=26.0 (2.8m clear south of East Bldg 1 WEST y0=28.80 -> ZERO building overlap!)
+    ac.add_box(bm, 24.8, 30.6, -70.0, 26.0, ac.Z_CAMPUS_BASE, z_walk, mi=1)
+    ac.add_box(bm, 24.6, 24.8, -70.0, 26.0, ac.Z_CAMPUS_BASE, z_curb, mi=6)
+    ac.add_box(bm, 30.6, 30.8, -70.0, 26.0, ac.Z_CAMPUS_BASE, z_curb, mi=6)
+    # 3. East Gate internal granite courtyard walkway (strictly east of Skybridge E23 x1=36.55 -> East Gate X=83.8)
+    ac.add_box(bm, 36.8, 83.8, -51.0, -45.0, ac.Z_CAMPUS_BASE, z_walk, mi=1)
+    ac.add_box(bm, 36.8, 83.8, -51.2, -51.0, ac.Z_CAMPUS_BASE, z_curb, mi=6)
+    ac.add_box(bm, 36.8, 83.8, -45.0, -44.8, ac.Z_CAMPUS_BASE, z_curb, mi=6)
+
+    # C) OSM Campus Pedestrian Footpath Network (way 973975660) + Ceremonial Slate Avenue
+    # Ceremonial slate-blue flagstone avenue (South Gate -> Confucius Plaza -> Qiusuo, trimmed south of Qiusuo y0=-57.43)
+    ac.add_box(bm, -47.5, -35.9, -132.0, -57.45, ac.Z_CAMPUS_BASE, z_walk, mi=2)
     ac.add_uv_quad(
         bm, uv,
-        (-47.5, -132.0, z_pl + 0.01),
-        (-35.9, -132.0, z_pl + 0.01),
-        (-35.9, -57.2, z_pl + 0.01),
-        (-47.5, -57.2, z_pl + 0.01),
+        (-47.5, -132.0, z_walk + 0.008),
+        (-35.9, -132.0, z_walk + 0.008),
+        (-35.9, -57.45, z_walk + 0.008),
+        (-47.5, -57.45, z_walk + 0.008),
         mi=2, u_max=1.0, v_max=12.0,
     )
-    # Semicircular dark-grey drop-off apron in front of Qiusuo Hall
-    ac.add_cyl(bm, -41.72, -57.5, ac.Z_CAMPUS_BASE, z_pl + 0.008, 12.2, 12.2, segs=36, mi=9, smooth=False)
+    # Semicircular dark-grey drop-off apron in front of Qiusuo Hall (cleanly seated below slate top -> zero overlap flicker!)
+    ac.add_cyl(bm, -41.72, -57.5, ac.Z_CAMPUS_BASE, z_rd + 0.012, 12.2, 12.2, segs=36, mi=9, smooth=False)
+    # Landscaped green border strips along south axial walkway
+    ac.add_box(bm, -50.6, -47.6, -128.0, -82.5, ac.Z_CAMPUS_BASE, z_walk + 0.05, mi=5)
+    ac.add_box(bm, -35.8, -32.8, -128.0, -82.5, ac.Z_CAMPUS_BASE, z_walk + 0.05, mi=5)
+    # Courtyard axial granite footpaths (Qiusuo -> Twin Wings -> Cloister)
+    ac.add_box(bm, -54.0, -29.0, -43.5, -39.5, z_pl, z_walk, mi=1)
+    ac.add_box(bm, -44.2, -39.2, -39.5, -18.5, z_pl, z_walk, mi=1)
+    ac.add_box(bm, -44.2, -39.2, -3.5, 4.2, z_pl, z_walk, mi=1)
 
-    # SW front zone: open light-grey concrete/asphalt paved plaza/parking court (NOT neon grass!)
-    ac.add_box(bm, -101.0, -50.2, -126.0, -82.5, ac.Z_CAMPUS_BASE, z_pl - 0.005, mi=0)
-    # SE front zone surrounding the two newly added basketball courts
-    ac.add_box(bm, -33.2, 23.0, -126.0, -82.5, ac.Z_CAMPUS_BASE, z_pl - 0.005, mi=1)
-    # Narrow landscaped green border strips along south axial walkway (satellite verified!)
-    ac.add_box(bm, -50.6, -47.6, -128.0, -82.5, ac.Z_CAMPUS_BASE, z_pl + 0.04, mi=5)
-    ac.add_box(bm, -35.8, -32.8, -128.0, -82.5, ac.Z_CAMPUS_BASE, z_pl + 0.04, mi=5)
-
-    # Central granite courtyard paving & internal asphalt fire-lanes (GB 50016 >= 4m)
-    ac.add_box(bm, -101.5, 25.0, -66.5, -57.4, ac.Z_CAMPUS_BASE, z_pl - 0.005, mi=1)  # South-middle cross plaza
-    ac.add_box(bm, -101.5, 24.5, -43.8, -18.3, ac.Z_CAMPUS_BASE, z_pl - 0.006, mi=1)  # Qiusuo North courtyard
-    ac.add_box(bm, -101.5, 24.5, -3.8, 4.4, ac.Z_CAMPUS_BASE, z_pl - 0.006, mi=1)     # Cloister south promenade
-    ac.add_box(bm, -101.5, 32.0, 18.8, 29.5, ac.Z_CAMPUS_BASE, z_pl - 0.006, mi=1)    # Cloister-to-Track apron
-    ac.add_box(bm, 24.4, 31.8, -126.0, 44.0, ac.Z_CAMPUS_BASE, z_pl - 0.008, mi=3)    # East NS campus road
-
-    # Xingguo Road (兴国路) ground-level frontage road + sidewalks + crosswalks
-    ac.add_box(bm, -260.0, 260.0, -135.8, -132.0, ac.Z_WORLD_GROUND, z_pl + 0.03, mi=1)
-    ac.add_box(bm, -260.0, 260.0, -168.0, -135.8, ac.Z_WORLD_GROUND, -0.04, mi=3)
-    for lx in range(-220, 225, 14):
-        ac.add_box(bm, lx, lx + 5.5, -144.0, -143.7, -0.04, -0.02, mi=4)
-    # Crosswalk west of south gate
+    # D) External Municipal Urban Road Network (STRICTLY OUTSIDE CAMPUS_BOUNDARY & clear of ALL surrounding towers!)
+    # 1. South: Xingguo Road (兴国路) 4-lane ground arterial + south sidewalk bordering campus wall
+    ac.add_box(bm, -260.0, 260.0, -135.8, -132.25, ac.Z_WORLD_GROUND, z_rd, mi=1)
+    ac.add_box(bm, -260.0, 260.0, -168.0, -135.8, ac.Z_WORLD_GROUND, -0.02, mi=3)
+    # Double yellow centerline + dashed white lane dividers + crosswalk
+    ac.add_box(bm, -255.0, 255.0, -144.35, -144.15, -0.02, 0.005, mi=11)
+    ac.add_box(bm, -255.0, 255.0, -143.85, -143.65, -0.02, 0.005, mi=11)
+    for wy_l in (-139.8, -148.2):
+        for lx in range(-220, 225, 14):
+            ac.add_box(bm, lx, lx + 5.5, wy_l - 0.12, wy_l + 0.12, -0.02, 0.005, mi=4)
     for cx_w in range(-72, -59, 1):
-        ac.add_box(bm, cx_w, cx_w + 0.55, -140.5, -136.2, -0.04, -0.015, mi=4)
+        ac.add_box(bm, cx_w, cx_w + 0.55, -142.8, -136.4, -0.02, 0.008, mi=4)
+    # 2. West external city road (strictly outside west wall X=-105.01, >=10m clear of west towers X<=-136 & Sports Center X<=-143)
+    ac.add_box(bm, -109.0, -105.2, -135.8, 186.0, ac.Z_WORLD_GROUND, z_rd, mi=1)
+    ac.add_box(bm, -126.0, -109.0, -135.8, 195.0, ac.Z_WORLD_GROUND, -0.02, mi=3)
+    for ly in range(-128, 190, 14):
+        ac.add_box(bm, -117.6, -117.4, ly, ly + 6.0, -0.02, 0.005, mi=11)
+    # 3. East external city road (strictly outside east wall max X=98.15, clear west of east towers X>=112,
+    #    and stopping at Y=50.0 -> 8m clear south of NE village house Y=[58, 76]!)
+    ac.add_box(bm, 100.0, 110.5, -135.8, 50.0, ac.Z_WORLD_GROUND, -0.02, mi=3)
+    for ly in range(-128, 46, 14):
+        ac.add_box(bm, 105.15, 105.35, ly, ly + 6.0, -0.02, 0.005, mi=11)
+    # Short external East Gate approach driveway connecting 东门 (outside east wall X>=86.2) to east external road (X=100.0)
+    ac.add_box(bm, 86.2, 100.0, -51.5, -44.5, ac.Z_WORLD_GROUND, -0.02, mi=3)
 
     # 6-lane divided ELEVATED VIADUCT running E-W along SOUTH edge (satellite + campus_202302.jpg verified!)
     ac.add_box(bm, -360.0, 360.0, -169.5, -146.5, 6.2, 7.6, mi=8)      # Concrete box-girder deck
@@ -434,8 +475,8 @@ def build_site_and_context(bank):
 def build_sports_complex(bank):
     col = ac.get_or_reset_collection("02_Sports_Track_Soccer_Courts")
 
-    m_track = ac.pbr_mat("Arch_Sport_WeatheredTrack", (0.46, 0.14, 0.10), (0.56, 0.19, 0.13), rough=0.84, noise_scale=18.0)
-    m_turf = ac.pbr_mat("Arch_Sport_WornGrass", (0.12, 0.30, 0.08), (0.26, 0.28, 0.13), rough=0.90, noise_scale=10.0)
+    m_track = bank["track_pbr"]
+    m_turf = bank["lawn"]
     m_line = ac.pbr_mat("Arch_Sport_WhiteLine", (0.93, 0.93, 0.90), None, rough=0.52)
     m_teal = ac.pbr_mat("Arch_Court_TealGreen", (0.07, 0.38, 0.32), (0.10, 0.45, 0.38), rough=0.60, noise_scale=24.0)
     m_terra = ac.pbr_mat("Arch_Court_Terracotta", (0.56, 0.18, 0.12), (0.64, 0.23, 0.15), rough=0.64, noise_scale=24.0)
@@ -671,6 +712,9 @@ def build_south_gate_and_confucius(bank):
         bank["trim_stone"],    # 20
         bank["bench_blue"],    # 21: pedestrian turnstiles
         bank["barrier_yellow"],# 22: movable safety barriers
+        bank["tex_motto_wall_main"],  # 23: P0 校训墙
+        bank["tex_slogan_citizen"],   # 24: P0 入口标语1
+        bank["tex_slogan_happiness"], # 25: P0 入口标语2
     ]
 
     bm = bmesh.new()
@@ -779,6 +823,22 @@ def build_south_gate_and_confucius(bank):
         ac.add_box(bm, bx - 0.38, bx + 0.38, cy_c - 2.4, cy_c + 2.4, 2.45, 2.62, mi=18)
         ac.add_uv_quad(bm, uv, (bx - 0.14, cy_c + 2.0, 0.85), (bx - 0.14, cy_c - 2.0, 0.85), (bx - 0.14, cy_c - 2.0, 2.28), (bx - 0.14, cy_c + 2.0, 2.28), mi=19)
         ac.add_uv_quad(bm, uv, (bx + 0.14, cy_c - 2.0, 0.85), (bx + 0.14, cy_c + 2.0, 0.85), (bx + 0.14, cy_c + 2.0, 2.28), (bx + 0.14, cy_c - 2.0, 2.28), mi=19)
+
+    # P0 Campus Identity: Freestanding 校训墙 ("厚德 乐学 健康 阳光") & Entrance Slogan Walls
+    # 1) 校训墙 flanking east side of ceremonial entry (clear of planters & buses, facing south toward entering visitors)
+    mw_x0, mw_x1, mw_y = -29.8, -21.2, -125.6
+    ac.add_box(bm, mw_x0 - 0.25, mw_x1 + 0.25, mw_y - 0.45, mw_y + 0.45, 0.05, 0.55, mi=1)
+    ac.add_box(bm, mw_x0, mw_x1, mw_y - 0.28, mw_y + 0.28, 0.55, 3.35, mi=0)
+    ac.add_box(bm, mw_x0 - 0.14, mw_x1 + 0.14, mw_y - 0.36, mw_y + 0.36, 3.35, 3.55, mi=20)
+    ac.add_uv_quad(bm, uv, (mw_x0 + 0.25, mw_y - 0.30, 0.72), (mw_x1 - 0.25, mw_y - 0.30, 0.72), (mw_x1 - 0.25, mw_y - 0.30, 3.18), (mw_x0 + 0.25, mw_y - 0.30, 3.18), mi=23)
+    ac.add_uv_quad(bm, uv, (mw_x1 - 0.25, mw_y + 0.30, 0.72), (mw_x0 + 0.25, mw_y + 0.30, 0.72), (mw_x0 + 0.25, mw_y + 0.30, 3.18), (mw_x1 - 0.25, mw_y + 0.30, 3.18), mi=23)
+    # 2) Twin Entrance Slogan Boards flanking the axial ceremonial avenue entry (Y=-127.8)
+    for sx0, sx1, s_mi in ((-58.4, -51.4, 24), (-32.4, -25.4, 25)):
+        sy_s = -127.8
+        ac.add_box(bm, sx0 - 0.12, sx1 + 0.12, sy_s - 0.22, sy_s + 0.22, 0.05, 0.45, mi=1)
+        ac.add_box(bm, sx0, sx1, sy_s - 0.14, sy_s + 0.14, 0.45, 2.15, mi=0)
+        ac.add_box(bm, sx0 - 0.08, sx1 + 0.08, sy_s - 0.18, sy_s + 0.18, 2.15, 2.28, mi=20)
+        ac.add_uv_quad(bm, uv, (sx0 + 0.14, sy_s - 0.16, 0.58), (sx1 - 0.14, sy_s - 0.16, 0.58), (sx1 - 0.14, sy_s - 0.16, 2.02), (sx0 + 0.14, sy_s - 0.16, 2.02), mi=s_mi)
 
     ac.make_mesh_obj(bm, "SouthGate_And_ConfuciusPlaza", mats, col, cast_shadow=True)
 

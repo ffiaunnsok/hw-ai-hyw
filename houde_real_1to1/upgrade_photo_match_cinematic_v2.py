@@ -269,15 +269,19 @@ def add_ao_and_rain_streaks(mat, base_a, base_b, grime_col=(0.40, 0.41, 0.39), r
     nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
 
 
+def _has_image_tex(mat):
+    return mat and mat.use_nodes and any(n.type == "TEX_IMAGE" for n in mat.node_tree.nodes)
+
+
 def upgrade_existing_materials():
-    # Cream stucco & east white walls with real rain-streak weathering & AO
-    if "Arch_Historic_CreamStucco" in bpy.data.materials:
+    # Preserve P2 seamless PBR image-textured walls when present; fallback to procedural AO/rain streaks
+    if "Arch_Historic_CreamStucco" in bpy.data.materials and not _has_image_tex(bpy.data.materials["Arch_Historic_CreamStucco"]):
         add_ao_and_rain_streaks(
             bpy.data.materials["Arch_Historic_CreamStucco"],
             (0.76, 0.74, 0.69), (0.86, 0.84, 0.79), grime_col=(0.33, 0.34, 0.32),
             rough_min=0.58, rough_max=0.88, bump_str=0.26,
         )
-    if "Arch_East_WhiteStonePaint" in bpy.data.materials:
+    if "Arch_East_WhiteStonePaint" in bpy.data.materials and not _has_image_tex(bpy.data.materials["Arch_East_WhiteStonePaint"]):
         add_ao_and_rain_streaks(
             bpy.data.materials["Arch_East_WhiteStonePaint"],
             (0.83, 0.84, 0.83), (0.91, 0.91, 0.90), grime_col=(0.42, 0.43, 0.42),
@@ -320,9 +324,9 @@ def upgrade_existing_materials():
         nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
         nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
-    # Evening courtyard asphalt / concrete sheen so warm streetlamps reflect cleanly
+    # Evening courtyard asphalt / concrete sheen (preserve P2 seamless PBR maps when already loaded!)
     for gname in ("Arch_Ground_ConcretePlaza", "Arch_Ground_LightGranite"):
-        if gname in bpy.data.materials:
+        if gname in bpy.data.materials and not _has_image_tex(bpy.data.materials[gname]):
             mat = bpy.data.materials[gname]
             nt = mat.node_tree
             nt.nodes.clear()
@@ -408,13 +412,33 @@ def make_pbr_mat(name, color, rough=0.5, metallic=0.0, emit_col=None, emit_str=0
 
 
 def create_mural_texture_mat():
-    """Creates a clean packed procedural campus mural texture matching the green tree/hill mural in IMG_20260501_191436.jpg."""
+    """Loads high-res PIL campus mural texture from textures_photo_match/ (falls back to procedural if missing)."""
     name = "Cine_EastWall_CampusMural"
     if name in bpy.data.materials:
         return bpy.data.materials[name]
 
-    w, h = 512, 256
     img_name = "tex_eastwall_mural_cine.png"
+    mural_path = os.path.join(HERE, "textures_photo_match", img_name)
+    if os.path.exists(mural_path):
+        img = bpy.data.images.load(mural_path, check_existing=True)
+        try:
+            img.pack()
+        except Exception:
+            pass
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        nt = mat.node_tree
+        nt.nodes.clear()
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        bsdf.inputs["Roughness"].default_value = 0.72
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+        return mat
+
+    w, h = 512, 256
     if img_name in bpy.data.images:
         img = bpy.data.images[img_name]
     else:
@@ -613,17 +637,31 @@ def build_cinematic_upgrades():
     add_box(bm_det, px0 + 0.4, px1 - 0.4, py0 + 0.8, py0 + 0.96, FLOOR_Z[4] + 4.9, FLOOR_Z[4] + 5.1, mi=2)
     add_box(bm_det, px0 + 0.4, px1 - 0.4, py0 + 0.8, py0 + 0.96, FLOOR_Z[4] + 4.1, FLOOR_Z[4] + 4.25, mi=2)
 
-    # Dense AC outdoor units along south face of Twin Wing East & Elementary East (packed grid like real photo!)
+    # Dense AC outdoor units + protective mesh cages (空调外机防护网) along south face of Twin Wing East & Elementary East
+    def _add_ac_cage_s(ax_c, wy_s, fz_c):
+        add_box(bm_det, ax_c - 0.42, ax_c + 0.42, wy_s - 0.42, wy_s - 0.04, fz_c, fz_c + 0.62, mi=0)
+        add_cyl(bm_det, ax_c - 0.14, wy_s - 0.44, fz_c + 0.12, fz_c + 0.50, 0.20, 0.20, segs=10, mi=1)
+        cx0, cx1 = ax_c - 0.47, ax_c + 0.47
+        cy0, cy1 = wy_s - 0.47, wy_s - 0.02
+        cz0, cz1 = fz_c - 0.03, fz_c + 0.66
+        t = 0.022
+        for px in (cx0, cx1 - t):
+            for py in (cy0, cy1 - t):
+                add_box(bm_det, px, px + t, py, py + t, cz0, cz1, mi=1)
+        for pz in (cz0, cz1 - t):
+            add_box(bm_det, cx0, cx1, cy0, cy0 + t, pz, pz + t, mi=1)
+        for k in range(1, 5):
+            sz = cz0 + (cz1 - cz0) * (k / 5.0)
+            add_box(bm_det, cx0, cx1, cy0, cy0 + t, sz - 0.01, sz + 0.01, mi=1)
+
     for fi in range(1, 4):
         fz = FLOOR_Z[fi] + 0.95
         for ax in range(int(tx0 + 2.5), int(tx1 - 1.5), 4):
-            add_box(bm_det, ax - 0.42, ax + 0.42, ty0 - 0.42, ty0 - 0.04, fz, fz + 0.62, mi=0)
-            add_cyl(bm_det, ax - 0.14, ty0 - 0.44, fz + 0.12, fz + 0.50, 0.20, 0.20, segs=10, mi=1)
+            _add_ac_cage_s(ax, ty0, fz)
         # Also on Elementary East south face
         ex0, ex1, ey0, _ = ELEM_EAST
         for ax in range(int(ex0 + 2.0), int(ex1 - 1.0), 4):
-            add_box(bm_det, ax - 0.42, ax + 0.42, ey0 - 0.42, ey0 - 0.04, fz, fz + 0.62, mi=0)
-            add_cyl(bm_det, ax - 0.14, ey0 - 0.44, fz + 0.12, fz + 0.50, 0.20, 0.20, segs=10, mi=1)
+            _add_ac_cage_s(ax, ey0, fz)
 
     # Vertical rainwater downpipes
     for rx in (tx0 + 0.12, tx1 - 0.12):

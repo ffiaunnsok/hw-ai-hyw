@@ -18,17 +18,20 @@ from mathutils import Vector, Matrix
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BLEND_PATH = os.environ.get("HOUDE_BLEND_PATH", os.path.join(HERE, "houde_real_1to1.blend"))
-TEX_DIR = os.environ.get("HOUDE_TEX_DIR", r"E:\hw-ai-hyw-project\temp\textures")
+TEX_DIR = os.environ.get("HOUDE_TEX_DIR", os.path.join(HERE, "textures_photo_match"))
+PBR_DIR = os.environ.get("HOUDE_PBR_DIR", os.path.join(HERE, "textures_pbr"))
 
 # ---------------------------------------------------------------------------
 # Unified Site Z-Layers & Architectural Floor Datums (GB 50099 K-12 Standards)
+# Generous >=3-4cm vertical separation between ground layers -> ZERO Z-fighting!
 # ---------------------------------------------------------------------------
-Z_WORLD_GROUND = -0.14
+Z_WORLD_GROUND = -0.24
 Z_CAMPUS_BASE = 0.00
-Z_ROADS_PLAZAS = 0.045
-Z_TRACK = 0.085
-Z_TURF_COURTS = 0.125
-Z_COURT_LINES = 0.155
+Z_ROADS_PLAZAS = 0.06
+Z_ROAD_SURFACE = 0.095
+Z_TRACK = 0.13
+Z_TURF_COURTS = 0.17
+Z_COURT_LINES = 0.205
 
 SLAB_T = 0.22
 WALL_EXT = 0.24
@@ -355,16 +358,149 @@ def image_mat(name, img_filename, fallback_col=(0.82, 0.82, 0.80), rough=0.48, r
     return mat
 
 
+def pbr_tex_mat(name, prefix, tint=(1.0, 1.0, 1.0), scale=0.22, rough_bias=0.0, normal_strength=0.65, macro_dirt=0.22, macro_scale=0.035, fallback_a=(0.75, 0.75, 0.74), fallback_b=(0.82, 0.82, 0.80), fallback_rough=0.65):
+    """True seamless PBR material (Albedo + Roughness + Normal) via Object Box Projection
+    + Object-space macro Noise dirt/weathering overlay to eliminate tiling repetition."""
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    p_alb = os.path.join(PBR_DIR, f"{prefix}_albedo.png")
+    p_rgh = os.path.join(PBR_DIR, f"{prefix}_rough.png")
+    p_nrm = os.path.join(PBR_DIR, f"{prefix}_normal.png")
+    if not os.path.exists(p_alb):
+        return pbr_mat(name, fallback_a, fallback_b, rough=fallback_rough)
+
+    mat = bpy.data.materials.new(name=name)
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (scale, scale, scale)
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+
+    def _load_tex(path, colorspace="sRGB"):
+        img = bpy.data.images.load(path, check_existing=True)
+        try:
+            img.colorspace_settings.name = colorspace
+        except Exception:
+            pass
+        try:
+            img.pack()
+        except Exception:
+            pass
+        t = nt.nodes.new("ShaderNodeTexImage")
+        t.image = img
+        t.projection = "BOX"
+        t.projection_blend = 0.22
+        t.extension = "REPEAT"
+        nt.links.new(mp.outputs["Vector"], t.inputs["Vector"])
+        return t
+
+    t_alb = _load_tex(p_alb, "sRGB")
+    # Tint multiplier so one PBR base set can serve cream stucco / off-white / dark roof cleanly
+    mix_tint = nt.nodes.new("ShaderNodeMix")
+    mix_tint.data_type = "RGBA"
+    mix_tint.blend_type = "MULTIPLY"
+    mix_tint.inputs["Factor"].default_value = 1.0
+    mix_tint.inputs["B"].default_value = (*tint, 1.0)
+    nt.links.new(t_alb.outputs["Color"], mix_tint.inputs["A"])
+
+    # Object-space macro weathering/dirt overlay (breaks all aerial tile repetition!)
+    n_macro = nt.nodes.new("ShaderNodeTexNoise")
+    n_macro.inputs["Scale"].default_value = macro_scale
+    n_macro.inputs["Detail"].default_value = 5.0
+    n_macro.inputs["Roughness"].default_value = 0.62
+    nt.links.new(tc.outputs["Object"], n_macro.inputs["Vector"])
+
+    ramp_m = nt.nodes.new("ShaderNodeValToRGB")
+    ramp_m.color_ramp.elements[0].position = 0.28
+    ramp_m.color_ramp.elements[0].color = (0.74, 0.73, 0.70, 1.0)
+    ramp_m.color_ramp.elements[1].position = 0.76
+    ramp_m.color_ramp.elements[1].color = (1.04, 1.03, 1.01, 1.0)
+    nt.links.new(n_macro.outputs["Fac"], ramp_m.inputs["Fac"])
+
+    mix_macro = nt.nodes.new("ShaderNodeMix")
+    mix_macro.data_type = "RGBA"
+    mix_macro.blend_type = "MULTIPLY"
+    mix_macro.inputs["Factor"].default_value = macro_dirt
+    nt.links.new(mix_tint.outputs["Result"], mix_macro.inputs["A"])
+    nt.links.new(ramp_m.outputs["Color"], mix_macro.inputs["B"])
+    nt.links.new(mix_macro.outputs["Result"], bsdf.inputs["Base Color"])
+
+    if os.path.exists(p_rgh):
+        t_rgh = _load_tex(p_rgh, "Non-Color")
+        if abs(rough_bias) > 1e-4:
+            m_add = nt.nodes.new("ShaderNodeMath")
+            m_add.operation = "ADD"
+            m_add.use_clamp = True
+            m_add.inputs[1].default_value = rough_bias
+            nt.links.new(t_rgh.outputs["Color"], m_add.inputs[0])
+            nt.links.new(m_add.outputs["Value"], bsdf.inputs["Roughness"])
+        else:
+            nt.links.new(t_rgh.outputs["Color"], bsdf.inputs["Roughness"])
+    else:
+        bsdf.inputs["Roughness"].default_value = fallback_rough
+
+    if os.path.exists(p_nrm) and normal_strength > 0.0:
+        t_nrm = _load_tex(p_nrm, "Non-Color")
+        nmap = nt.nodes.new("ShaderNodeNormalMap")
+        nmap.inputs["Strength"].default_value = normal_strength
+        nt.links.new(t_nrm.outputs["Color"], nmap.inputs["Color"])
+        nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def leaf_card_mat(name, filename, tint=(1.0, 1.0, 1.0), rough=0.58, fallback_col=(0.12, 0.32, 0.09)):
+    """Alpha-masked botanical leaf-card shader (DITHERED cutout in EEVEE 5.2 + crisp alpha in Cycles)."""
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    mat = bpy.data.materials.new(name=name)
+    if hasattr(mat, "surface_render_method"):
+        mat.surface_render_method = "DITHERED"
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = rough
+    if "Subsurface Weight" in bsdf.inputs:
+        bsdf.inputs["Subsurface Weight"].default_value = 0.12
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    tex_path = os.path.join(PBR_DIR, filename)
+    if os.path.exists(tex_path):
+        img = bpy.data.images.load(tex_path, check_existing=True)
+        try:
+            img.pack()
+        except Exception:
+            pass
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        tex.extension = "CLIP"
+        mix_t = nt.nodes.new("ShaderNodeMix")
+        mix_t.data_type = "RGBA"
+        mix_t.blend_type = "MULTIPLY"
+        mix_t.inputs["Factor"].default_value = 1.0
+        mix_t.inputs["B"].default_value = (*tint, 1.0)
+        nt.links.new(tex.outputs["Color"], mix_t.inputs["A"])
+        nt.links.new(mix_t.outputs["Result"], bsdf.inputs["Base Color"])
+        nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+    else:
+        bsdf.inputs["Base Color"].default_value = (*fallback_col, 1.0)
+    return mat
+
+
 def get_material_bank():
-    """Returns a cached dict of all dual-era exterior, roof, interior, glass & texture materials."""
+    """Returns a cached dict of all dual-era exterior, roof, interior, glass & seamless PBR materials."""
     return {
-        # Historic Cream Stucco Zone (Qiusuo, SW/SE Wings, Twin Wings)
-        "cream_wall": pbr_mat("Arch_Historic_CreamStucco", (0.86, 0.84, 0.78), (0.92, 0.90, 0.84), rough=0.66),
-        "trim_stone": pbr_mat("Arch_Trim_WarmStone", (0.64, 0.62, 0.58), (0.74, 0.72, 0.68), rough=0.58),
+        # Historic Cream Stucco Zone (Qiusuo, SW/SE Wings, Twin Wings) - Seamless PBR
+        "cream_wall": pbr_tex_mat("Arch_Historic_CreamStucco", "stucco_stone", tint=(1.02, 0.99, 0.91), scale=0.26, rough_bias=0.04, normal_strength=0.55, macro_dirt=0.24, fallback_a=(0.86, 0.84, 0.78), fallback_b=(0.92, 0.90, 0.84), fallback_rough=0.66),
+        "trim_stone": pbr_tex_mat("Arch_Trim_WarmStone", "granite_paver", tint=(0.92, 0.90, 0.86), scale=0.35, rough_bias=-0.04, normal_strength=0.45, macro_dirt=0.16, fallback_a=(0.64, 0.62, 0.58), fallback_b=(0.74, 0.72, 0.68), fallback_rough=0.58),
         "plinth_dark": pbr_mat("Arch_Plinth_DarkGranite", (0.18, 0.16, 0.17), (0.26, 0.23, 0.24), rough=0.62),
         "tan_masonry": pbr_mat("Arch_Planter_TanStone", (0.58, 0.50, 0.40), (0.69, 0.60, 0.49), rough=0.78, noise_scale=28.0),
-        # Modern East Off-White Stone-Paint Zone (East 1/2/3, Shangde)
-        "east_white": pbr_mat("Arch_East_WhiteStonePaint", (0.90, 0.91, 0.90), (0.95, 0.95, 0.94), rough=0.52),
+        # Modern East Off-White Stone-Paint Zone (East 1/2/3, Shangde) - Seamless PBR
+        "east_white": pbr_tex_mat("Arch_East_WhiteStonePaint", "stucco_stone", tint=(1.06, 1.07, 1.06), scale=0.30, rough_bias=-0.06, normal_strength=0.45, macro_dirt=0.18, fallback_a=(0.90, 0.91, 0.90), fallback_b=(0.95, 0.95, 0.94), fallback_rough=0.52),
         "charcoal": pbr_mat("Arch_DarkCharcoal_Spandrel", (0.15, 0.16, 0.18), (0.20, 0.22, 0.24), rough=0.45, metallic=0.25),
         "alum_bronze": pbr_mat("Arch_WindowFrame_Bronze", (0.22, 0.17, 0.13), None, rough=0.35, metallic=0.78),
         "alum_dark": pbr_mat("Arch_Metal_DarkRail", (0.12, 0.13, 0.15), None, rough=0.34, metallic=0.82),
@@ -377,9 +513,9 @@ def get_material_bank():
         "glass_green": glass_mat("Arch_Glass_RainbowGreen", tint=(0.14, 0.76, 0.20), alpha=0.78, rough=0.14),
         "glass_teal": glass_mat("Arch_Glass_RainbowTeal", tint=(0.06, 0.62, 0.72), alpha=0.78, rough=0.14),
         # Satellite-Verified Roof Palette
-        "roof_dark": pbr_mat("Arch_Roof_WeatheredConcrete", (0.29, 0.27, 0.25), (0.37, 0.35, 0.33), rough=0.82, noise_scale=12.0),
-        "roof_cream": pbr_mat("Arch_Roof_CloisterCream", (0.82, 0.78, 0.68), (0.88, 0.84, 0.75), rough=0.68, noise_scale=14.0),
-        "roof_beige": pbr_mat("Arch_Roof_EastBeige", (0.64, 0.56, 0.44), (0.74, 0.66, 0.52), rough=0.78, noise_scale=14.0),
+        "roof_dark": pbr_tex_mat("Arch_Roof_WeatheredConcrete", "roof_concrete", tint=(0.54, 0.52, 0.50), scale=0.14, rough_bias=0.06, normal_strength=0.60, macro_dirt=0.30, fallback_a=(0.29, 0.27, 0.25), fallback_b=(0.37, 0.35, 0.33), fallback_rough=0.82),
+        "roof_cream": pbr_tex_mat("Arch_Roof_CloisterCream", "roof_concrete", tint=(1.18, 1.13, 1.02), scale=0.16, rough_bias=-0.04, normal_strength=0.45, macro_dirt=0.22, fallback_a=(0.82, 0.78, 0.68), fallback_b=(0.88, 0.84, 0.75), fallback_rough=0.68),
+        "roof_beige": pbr_tex_mat("Arch_Roof_EastBeige", "roof_concrete", tint=(1.04, 0.94, 0.78), scale=0.14, rough_bias=0.02, normal_strength=0.55, macro_dirt=0.26, fallback_a=(0.64, 0.56, 0.44), fallback_b=(0.74, 0.66, 0.52), fallback_rough=0.78),
         "roof_blue_metal": pbr_mat("Arch_Roof_CeruleanMetal", (0.14, 0.45, 0.78), (0.20, 0.54, 0.86), rough=0.38, metallic=0.45, noise_scale=22.0),
         "roof_gym_silver": pbr_mat("Arch_Roof_GymSilverWhite", (0.76, 0.79, 0.82), (0.86, 0.88, 0.90), rough=0.34, metallic=0.52, noise_scale=20.0),
         # Accent Architectural Fins & Signage Solids
@@ -390,11 +526,13 @@ def get_material_bank():
         "sign_red": pbr_mat("Arch_Sign_Red3D", (0.62, 0.05, 0.05), None, rough=0.34, metallic=0.10),
         "sign_gold": pbr_mat("Arch_Sign_Gold3D", (0.86, 0.68, 0.20), None, rough=0.25, metallic=0.86),
         "ac_white": pbr_mat("Arch_AC_CondenserWhite", (0.86, 0.86, 0.85), None, rough=0.44),
-        # Ground & Courtyard Materials
-        "granite_light": pbr_mat("Arch_Ground_LightGranite", (0.62, 0.63, 0.64), (0.71, 0.72, 0.73), rough=0.58, noise_scale=26.0),
-        "concrete_plaza": pbr_mat("Arch_Ground_ConcretePlaza", (0.52, 0.53, 0.54), (0.61, 0.62, 0.63), rough=0.72, noise_scale=18.0),
+        # Ground & Courtyard Materials - Seamless PBR + Macro Weathering
+        "granite_light": pbr_tex_mat("Arch_Ground_LightGranite", "granite_paver", tint=(0.94, 0.95, 0.96), scale=0.28, rough_bias=0.0, normal_strength=0.68, macro_dirt=0.24, macro_scale=0.025, fallback_a=(0.62, 0.63, 0.64), fallback_b=(0.71, 0.72, 0.73), fallback_rough=0.58),
+        "concrete_plaza": pbr_tex_mat("Arch_Ground_ConcretePlaza", "roof_concrete", tint=(0.86, 0.87, 0.89), scale=0.16, rough_bias=0.02, normal_strength=0.52, macro_dirt=0.28, macro_scale=0.022, fallback_a=(0.52, 0.53, 0.54), fallback_b=(0.61, 0.62, 0.63), fallback_rough=0.72),
+        "asphalt_pbr": pbr_tex_mat("Arch_Road_AsphaltPBR", "asphalt", tint=(1.0, 1.0, 1.0), scale=0.26, rough_bias=0.0, normal_strength=0.75, macro_dirt=0.26, macro_scale=0.03, fallback_a=(0.14, 0.145, 0.155), fallback_b=(0.20, 0.205, 0.215), fallback_rough=0.76),
+        "track_pbr": pbr_tex_mat("Arch_Track_RubberPBR", "rubber_track", tint=(1.0, 1.0, 1.0), scale=0.32, rough_bias=0.0, normal_strength=0.65, macro_dirt=0.18, macro_scale=0.025, fallback_a=(0.45, 0.16, 0.11), fallback_b=(0.52, 0.20, 0.14), fallback_rough=0.80),
         "slate_paving": image_mat("Arch_Plaza_BlueSlateTex", "tex_blue_slate_paving.png", fallback_col=(0.28, 0.31, 0.35), rough=0.46),
-        "lawn": pbr_mat("Arch_Ground_Lawn", (0.14, 0.34, 0.11), (0.22, 0.44, 0.15), rough=0.88, noise_scale=22.0),
+        "lawn": pbr_tex_mat("Arch_Ground_Lawn", "grass_turf", tint=(1.0, 1.0, 1.0), scale=0.22, rough_bias=0.02, normal_strength=0.65, macro_dirt=0.26, macro_scale=0.025, fallback_a=(0.14, 0.34, 0.11), fallback_b=(0.22, 0.44, 0.15), fallback_rough=0.88),
         "brick_dark": pbr_mat("Arch_Planter_DarkBrick", (0.24, 0.23, 0.24), (0.31, 0.30, 0.31), rough=0.78, noise_scale=30.0),
         # Interior Classroom & Corridor Materials (calibrated to classroom_xx_a.png & xx_b.png!)
         "int_tile": pbr_mat("Arch_Int_IvoryTile", (0.78, 0.74, 0.67), (0.85, 0.81, 0.74), rough=0.28, coat=0.45, noise_scale=28.0),
@@ -422,11 +560,29 @@ def get_material_bank():
         "tex_culture_wall": image_mat("Arch_Tex_EastCultureWall", "tex_east1_culture_wall.png", fallback_col=(0.90, 0.88, 0.84), rough=0.46),
         "tex_board_green": image_mat("Arch_Tex_BoardGreen", "tex_board_green.png", fallback_col=(0.20, 0.54, 0.28), rough=0.46),
         "tex_board_yellow": image_mat("Arch_Tex_BoardYellow", "tex_board_yellow.png", fallback_col=(0.88, 0.66, 0.16), rough=0.46),
-        # Foliage & Props
-        "bark": pbr_mat("Arch_Tree_Bark", (0.20, 0.15, 0.10), (0.30, 0.22, 0.15), rough=0.88, noise_scale=24.0),
+        # P0 Campus Identity & Micro-Prop Signage Textures
+        "tex_motto_wall_main": image_mat("Arch_Tex_MottoWallMain", "tex_motto_wall_main.png", fallback_col=(0.92, 0.90, 0.85), rough=0.48),
+        "tex_slogan_citizen": image_mat("Arch_Tex_SloganCitizen", "tex_slogan_citizen.png", fallback_col=(0.62, 0.09, 0.10), rough=0.44),
+        "tex_slogan_happiness": image_mat("Arch_Tex_SloganHappiness", "tex_slogan_happiness.png", fallback_col=(0.08, 0.29, 0.54), rough=0.44),
+        "tex_class_culture_wall": image_mat("Arch_Tex_ClassCultureWall", "tex_class_culture_wall.png", fallback_col=(0.94, 0.95, 0.93), rough=0.46),
+        "tex_div_highschool": image_mat("Arch_Tex_DivHighSchool", "tex_div_highschool.png", fallback_col=(0.64, 0.10, 0.10), rough=0.38),
+        "tex_div_international": image_mat("Arch_Tex_DivInternational", "tex_div_international.png", fallback_col=(0.08, 0.30, 0.56), rough=0.38),
+        "tex_div_primary": image_mat("Arch_Tex_DivPrimary", "tex_div_primary.png", fallback_col=(0.12, 0.48, 0.26), rough=0.38),
+        "tex_div_junior": image_mat("Arch_Tex_DivJunior", "tex_div_junior.png", fallback_col=(0.72, 0.44, 0.08), rough=0.38),
+        # P0 Courtyard Blue Dado & Classroom Micro-Prop Solids
+        "courtyard_blue_dado": pbr_mat("Arch_Courtyard_BlueDado", (0.14, 0.36, 0.64), (0.18, 0.42, 0.70), rough=0.42, coat=0.25),
+        "bin_green": pbr_mat("Arch_Prop_TrashBinGreen", (0.14, 0.48, 0.24), None, rough=0.44),
+        "bin_grey": pbr_mat("Arch_Prop_TrashBinGrey", (0.34, 0.36, 0.38), None, rough=0.46),
+        "pot_terracotta": pbr_mat("Arch_Prop_PotTerracotta", (0.60, 0.28, 0.16), None, rough=0.74),
+        "soil_dark": pbr_mat("Arch_Prop_SoilDark", (0.14, 0.10, 0.07), None, rough=0.92),
+        # Foliage & Props - Seamless Bark PBR + Alpha-Cutout Botanical Leaf Cards
+        "bark": pbr_tex_mat("Arch_Tree_Bark", "bark_camphor", tint=(1.0, 1.0, 1.0), scale=0.65, rough_bias=0.02, normal_strength=0.85, macro_dirt=0.18, fallback_a=(0.20, 0.15, 0.10), fallback_b=(0.30, 0.22, 0.15), fallback_rough=0.88),
         "leaf_dark": pbr_mat("Arch_Tree_LeafDark", (0.08, 0.25, 0.07), (0.15, 0.36, 0.11), rough=0.74, bump=0.014),
         "leaf_bright": pbr_mat("Arch_Tree_LeafBright", (0.15, 0.38, 0.11), (0.26, 0.50, 0.16), rough=0.70, bump=0.014),
         "photinia": pbr_mat("Arch_Shrub_Photinia", (0.38, 0.11, 0.13), (0.50, 0.16, 0.17), rough=0.78, bump=0.014),
+        "leaf_card_camphor": leaf_card_mat("Arch_Tree_LeafCardCamphor", "leaf_camphor_rgba.png", tint=(0.90, 0.96, 0.88), rough=0.58, fallback_col=(0.09, 0.27, 0.08)),
+        "leaf_card_bright": leaf_card_mat("Arch_Tree_LeafCardBright", "leaf_camphor_rgba.png", tint=(1.12, 1.16, 0.96), rough=0.54, fallback_col=(0.15, 0.38, 0.11)),
+        "leaf_card_photinia": leaf_card_mat("Arch_Shrub_LeafCardPhotinia", "leaf_photinia_rgba.png", tint=(1.02, 0.96, 0.94), rough=0.58, fallback_col=(0.40, 0.12, 0.13)),
         "bench_wood": pbr_mat("Arch_Prop_BenchWood", (0.44, 0.26, 0.13), None, rough=0.52),
         "bench_blue": pbr_mat("Arch_Prop_BenchBlue", (0.10, 0.34, 0.72), None, rough=0.40),
         "bus_yellow": pbr_mat("Arch_Prop_SchoolBusYellow", (0.94, 0.72, 0.10), None, rough=0.30, coat=0.55),
@@ -558,6 +714,47 @@ def add_vertical_picket_railing(bm, p0, p1, z_base, height=1.12, step=0.28, mi=0
         add_box(bm, px - r, px + r, py - r, py + r, z_base + 0.10, z_base + height - 0.03, mi=mi)
 
 
+def add_ac_unit_with_cage(bm, x0, x1, y0, y1, z0, z1, mi_ac, mi_cage, face_dir="S"):
+    """Adds an outdoor split AC condenser wrapped in a realistic louvered steel protective cage (空调外机防护网)."""
+    add_box(bm, x0, x1, y0, y1, z0, z1, mi=mi_ac)
+    # Outer protective cage frame slightly proud of condenser
+    pad = 0.045
+    cx0, cx1 = x0 - pad, x1 + pad
+    cy0, cy1 = y0 - pad, y1 + pad
+    cz0, cz1 = z0 - 0.03, z1 + 0.04
+    t = 0.022
+    # Corner posts & top/bottom perimeter rails
+    for px in (cx0, cx1 - t):
+        for py in (cy0, cy1 - t):
+            add_box(bm, px, px + t, py, py + t, cz0, cz1, mi=mi_cage)
+    for pz in (cz0, cz1 - t):
+        add_box(bm, cx0, cx1, cy0, cy0 + t, pz, pz + t, mi=mi_cage)
+        add_box(bm, cx0, cx1, cy1 - t, cy1, pz, pz + t, mi=mi_cage)
+        add_box(bm, cx0, cx0 + t, cy0, cy1, pz, pz + t, mi=mi_cage)
+        add_box(bm, cx1 - t, cx1, cy0, cy1, pz, pz + t, mi=mi_cage)
+    # Front & side louver bars (protective mesh grille)
+    n_slats = 5
+    for k in range(1, n_slats):
+        sz = cz0 + (cz1 - cz0) * (k / float(n_slats))
+        if face_dir in ("S", "N"):
+            fy = cy0 if face_dir == "S" else (cy1 - t)
+            add_box(bm, cx0, cx1, fy, fy + t, sz - 0.01, sz + 0.01, mi=mi_cage)
+        else:
+            fx = cx0 if face_dir == "W" else (cx1 - t)
+            add_box(bm, fx, fx + t, cy0, cy1, sz - 0.01, sz + 0.01, mi=mi_cage)
+    # Vertical center mesh bars
+    if face_dir in ("S", "N"):
+        fy = cy0 if face_dir == "S" else (cy1 - t)
+        for frac in (0.25, 0.50, 0.75):
+            bx = cx0 + (cx1 - cx0) * frac
+            add_box(bm, bx - 0.01, bx + 0.01, fy, fy + t, cz0, cz1, mi=mi_cage)
+    else:
+        fx = cx0 if face_dir == "W" else (cx1 - t)
+        for frac in (0.25, 0.50, 0.75):
+            by = cy0 + (cy1 - cy0) * frac
+            add_box(bm, fx, fx + t, by - 0.01, by + 0.01, cz0, cz1, mi=mi_cage)
+
+
 # ---------------------------------------------------------------------------
 # Instanced Shared-Mesh Classroom Interior Kit (classroom_xx_a.png verified!)
 # ---------------------------------------------------------------------------
@@ -565,10 +762,10 @@ def get_or_build_classroom_mesh(bank, length_x=8.4, depth_y=6.8, height_z=3.55):
     """
     Create ONE shared reusable classroom interior mesh oriented with:
       - Front teaching wall at x = -length_x/2 (whiteboard + 86" smartboard + motto + podium)
-      - Rear bulletin wall at x = +length_x/2 (decorated class bulletin + storage cabinet)
+      - Rear bulletin wall at x = +length_x/2 (decorated class bulletin + cubby lockers + trash bins + plants)
       - Exterior window side at y = +depth_y/2, corridor side at y = -depth_y/2
       - Floor at local z = 0.0, ceiling underside at z = height_z
-    Instancing this single mesh across 80-120 classrooms adds ~0.25 MB compressed!
+    Instancing this single mesh across 80-165 classrooms adds ~0.3 MB compressed!
     """
     mesh_name = "Arch_Shared_Classroom_Fitout_Mesh"
     if mesh_name in bpy.data.meshes:
@@ -588,6 +785,11 @@ def get_or_build_classroom_mesh(bank, length_x=8.4, depth_y=6.8, height_z=3.55):
         bank["ac_white"],        # 10
         bank["charcoal"],        # 11
         bank["int_curtain"],     # 12
+        bank["bin_green"],       # 13: recyclable trash bin
+        bank["bin_grey"],        # 14: general trash bin
+        bank["pot_terracotta"],  # 15: plant pots
+        bank["leaf_bright"],     # 16: classroom potted plants
+        bank["office_cabinet"],  # 17: student locker doors
     ]
 
     bm = bmesh.new()
@@ -630,12 +832,37 @@ def get_or_build_classroom_mesh(bank, length_x=8.4, depth_y=6.8, height_z=3.55):
     for bx, by in ((xf + 2.15, -1.64), (xf + 3.27, 0.31), (xf + 3.27, 1.64), (xf + 4.39, -0.31), (xf + 5.51, 1.95)):
         add_box(bm, bx - 0.11, bx + 0.11, by - 0.14, by + 0.14, 0.74, 0.80, mi=4)
 
-    # 3. Rear Wall Decorated Bulletin Board + Student Storage Locker Strip
+    # 3. Rear Wall Decorated Bulletin Board + Multi-Compartment Student Lockers + Trash Bins + Potted Plants (P0!)
     rb_w = min(3.6, depth_y - 2.0)
-    add_box(bm, xr - 0.05, xr, -rb_w * 0.5, rb_w * 0.5, 1.00, 2.28, mi=2)
-    add_uv_quad(bm, uv, (xr - 0.056, rb_w * 0.5 - 0.04, 1.04), (xr - 0.056, -rb_w * 0.5 + 0.04, 1.04), (xr - 0.056, -rb_w * 0.5 + 0.04, 2.24), (xr - 0.056, rb_w * 0.5 - 0.04, 2.24), mi=4)
-    # Low rear locker cabinet
-    add_box(bm, xr - 0.42, xr, -2.10, 2.10, 0.0, 0.88, mi=8)
+    add_box(bm, xr - 0.05, xr, -rb_w * 0.5, rb_w * 0.5, 1.04, 2.30, mi=2)
+    add_uv_quad(bm, uv, (xr - 0.056, rb_w * 0.5 - 0.04, 1.08), (xr - 0.056, -rb_w * 0.5 + 0.04, 1.08), (xr - 0.056, -rb_w * 0.5 + 0.04, 2.26), (xr - 0.056, rb_w * 0.5 - 0.04, 2.26), mi=4)
+    # Multi-compartment student storage lockers along rear wall (8 columns x 2 tiers + handles)
+    add_box(bm, xr - 0.42, xr, -2.40, 2.40, 0.0, 0.96, mi=8)
+    for ci in range(8):
+        cy0 = -2.34 + ci * 0.585
+        cy1 = cy0 + 0.545
+        for rz0, rz1 in ((0.06, 0.46), (0.50, 0.90)):
+            add_box(bm, xr - 0.44, xr - 0.41, cy0, cy1, rz0, rz1, mi=17)
+            add_box(bm, xr - 0.46, xr - 0.44, cy0 + 0.05, cy0 + 0.11, 0.5 * (rz0 + rz1) - 0.04, 0.5 * (rz0 + rz1) + 0.04, mi=2)
+    # Dual sorting classroom trash bins (front-corridor corner + rear-corridor corner)
+    for tx, ty, b_mi in ((xf + 0.34, -hy + 0.42, 13), (xf + 0.34, -hy + 0.80, 14), (xr - 0.32, -hy + 0.42, 14)):
+        add_box(bm, tx - 0.14, tx + 0.14, ty - 0.14, ty + 0.14, 0.0, 0.48, mi=b_mi)
+        add_box(bm, tx - 0.15, tx + 0.15, ty - 0.15, ty + 0.15, 0.48, 0.52, mi=11)
+    # Windowsill & rear-locker potted green plants (绿植)
+    plant_pts = [
+        (-2.20, hy - 0.24, 0.92),
+        (0.00, hy - 0.24, 0.92),
+        (2.20, hy - 0.24, 0.92),
+        (xr - 0.22, -1.70, 0.96),
+        (xr - 0.22, 1.70, 0.96),
+    ]
+    for px, py, pz in plant_pts:
+        add_cyl(bm, px, py, pz, pz + 0.16, 0.075, 0.095, segs=10, mi=15, smooth=True)
+        for ang_deg in (0, 60, 120, 180, 240, 300):
+            rad = math.radians(ang_deg)
+            lx = px + 0.065 * math.cos(rad)
+            ly = py + 0.065 * math.sin(rad)
+            add_box_rot(bm, lx, ly, pz + 0.25, 0.11, 0.04, 0.15, rot_z=rad, mi=16)
 
     # 4. Paired Double-Column Sky-Blue Student Desks & Chairs (verified from classroom_xx_a.png!)
     # 3 paired columns (6 students across) x 5 rows = 30 seats with wide aisles
@@ -879,9 +1106,8 @@ def build_dormitory_wing(
                 add_box(bm, bx0 + 0.10, bx1 - 0.10, y0 - 0.02, y0 + 0.20, fz0 + 0.72, fz0 + 0.78, mi=1)
                 add_vertical_picket_railing(bm, (bx0 + 0.16, y0 + 0.10), (bx1 - 0.16, y0 + 0.10), fz0 + 0.78, height=0.46, step=0.26, mi=7)
                 if fi >= 1:
-                    # Outdoor AC condenser mounted on exterior south balcony bracket w/ dark fan grille
-                    add_box(bm, bx0 + 0.18, bx0 + 0.90, y0 - 0.32, y0 + 0.02, fz0 + 0.28, fz0 + 0.82, mi=8)
-                    add_box(bm, bx0 + 0.28, bx0 + 0.66, y0 - 0.34, y0 - 0.31, fz0 + 0.38, fz0 + 0.72, mi=7)
+                    # Outdoor AC condenser mounted on exterior south balcony w/ protective cage
+                    add_ac_unit_with_cage(bm, bx0 + 0.18, bx0 + 0.90, y0 - 0.32, y0 + 0.02, fz0 + 0.28, fz0 + 0.82, mi_ac=8, mi_cage=7, face_dir="S")
 
         # South dorm wall (wide glazed sliding balcony doors!)
         s_ops = []
@@ -900,7 +1126,7 @@ def build_dormitory_wing(
             n_ops.append((bx0 + 0.55, bx0 + bw * 0.45, wz0, wz1, "win"))
             n_ops.append((bx0 + bw * 0.55, bx1 - 0.55, wz0, wz1, "win"))
             if fi >= 1:
-                add_box(bm, bx0 + bw * 0.5 - 0.36, bx0 + bw * 0.5 + 0.36, y1 + 0.02, y1 + 0.34, fz0 + 0.25, fz0 + 0.78, mi=8)
+                add_ac_unit_with_cage(bm, bx0 + bw * 0.5 - 0.36, bx0 + bw * 0.5 + 0.36, y1 + 0.02, y1 + 0.34, fz0 + 0.25, fz0 + 0.78, mi_ac=8, mi_cage=7, face_dir="N")
         add_punched_wall_segment(bm, x0, x1, n_room_y1 - WALL_EXT, n_room_y1, fz0, fz1, n_ops, True, 0, 2, 3, mi_sill=1, add_curtain_mi=10)
 
         # Inner hallway walls with wood dorm doors
@@ -1155,8 +1381,11 @@ def build_academic_wing(
         bank["sign_gold"],       # 15: office door plaque
         bank["bench_blue"],      # 16: men's restroom plaque
         bank["sign_pink"],       # 17: women's restroom plaque
+        bank["tex_class_culture_wall"], # 18: corridor 班级文化墙
+        bank["int_doorplate"],   # 19: classroom doorplate
     ]
     bm = bmesh.new()
+    uv_wing = bm.loops.layers.uv.new("UVMap")
     cls_mesh = get_or_build_classroom_mesh(bank) if populate_classrooms else None
     off_mesh = get_or_build_office_mesh(bank) if (populate_classrooms and room_plan is not None) else None
     wc_mesh = get_or_build_restroom_mesh(bank) if (populate_classrooms and room_plan is not None) else None
@@ -1291,6 +1520,20 @@ def build_academic_wing(
                                 add_box(bm, rx0 + rw * 0.5 - 0.45, rx0 + rw * 0.5 + 0.45, fy_w, fy_w + 0.22, fz0, fz0 + 0.88, mi=8)
                             elif r_kind == "office":
                                 add_box(bm, rx0 + 0.75, rx0 + 1.45, sy_p, sy_p + 0.03, fz0 + 2.28, fz0 + 2.54, mi=15)
+                            elif r_kind == "classroom":
+                                # Classroom doorplate above front door + 班级文化墙 panel on corridor wall
+                                add_box(bm, rx0 + 0.78, rx0 + 1.32, sy_p, sy_p + 0.03, fz0 + 2.28, fz0 + 2.54, mi=19)
+                                qy = wy - 0.045 if side == "S" else wy + 0.045
+                                if side == "S":
+                                    add_uv_quad(bm, uv_wing, (rx0 + 0.78, qy, fz0 + 2.28), (rx0 + 1.32, qy, fz0 + 2.28), (rx0 + 1.32, qy, fz0 + 2.54), (rx0 + 0.78, qy, fz0 + 2.54), mi=19)
+                                    if rw >= 7.8:
+                                        add_box(bm, rx1 - 2.00, rx1 - 1.58, sy_p, sy_p + 0.03, fz0 + 1.15, fz0 + 1.95, mi=18)
+                                        add_uv_quad(bm, uv_wing, (rx1 - 2.00, qy, fz0 + 1.15), (rx1 - 1.58, qy, fz0 + 1.15), (rx1 - 1.58, qy, fz0 + 1.95), (rx1 - 2.00, qy, fz0 + 1.95), mi=18)
+                                else:
+                                    add_uv_quad(bm, uv_wing, (rx0 + 1.32, qy, fz0 + 2.28), (rx0 + 0.78, qy, fz0 + 2.28), (rx0 + 0.78, qy, fz0 + 2.54), (rx0 + 1.32, qy, fz0 + 2.54), mi=19)
+                                    if rw >= 7.8:
+                                        add_box(bm, rx1 - 2.00, rx1 - 1.58, sy_p, sy_p + 0.03, fz0 + 1.15, fz0 + 1.95, mi=18)
+                                        add_uv_quad(bm, uv_wing, (rx1 - 1.58, qy, fz0 + 1.15), (rx1 - 2.00, qy, fz0 + 1.15), (rx1 - 2.00, qy, fz0 + 1.95), (rx1 - 1.58, qy, fz0 + 1.95), mi=18)
                             if ri % 2 == 1 and r_kind == "classroom":
                                 hy_f = wy - 0.14 if side == "S" else wy + 0.01
                                 add_box(bm, rx0 + 1.66, rx0 + 1.98, hy_f, hy_f + 0.13, fz0 + 0.90, fz0 + 1.56, mi=14)
@@ -1299,7 +1542,7 @@ def build_academic_wing(
                         ops.append((rx0 + rw * 0.54, rx1 - 0.75, wz0, wz1, "win"))
                         if add_ac and fi >= 1:
                             ay = wy - 0.34 if side == "S" else wy + 0.04
-                            add_box(bm, rx0 + rw * 0.5 - 0.40, rx0 + rw * 0.5 + 0.40, ay, ay + 0.32, fz0 + 0.25, fz0 + 0.80, mi=8)
+                            add_ac_unit_with_cage(bm, rx0 + rw * 0.5 - 0.40, rx0 + rw * 0.5 + 0.40, ay, ay + 0.32, fz0 + 0.25, fz0 + 0.80, mi_ac=8, mi_cage=7, face_dir=side)
                 ops = _merge_extra_ops(ops, side, fi)
                 add_punched_wall_segment(bm, x0, x1, c_in, c_out, fz0, fz1, ops, True, 0, 2, 3, mi_sill=9 if is_cor else 1, add_curtain_mi=10 if not is_cor else None)
 
@@ -1379,6 +1622,19 @@ def build_academic_wing(
                                 add_box(bm, sx_p, sx_p + 0.03, ry1 - 1.35, ry1 - 0.75, fz0 + 2.28, fz0 + 2.54, mi=17)
                             elif r_kind == "office":
                                 add_box(bm, sx_p, sx_p + 0.03, ry0 + 0.75, ry0 + 1.45, fz0 + 2.28, fz0 + 2.54, mi=15)
+                            elif r_kind == "classroom":
+                                add_box(bm, sx_p, sx_p + 0.03, ry0 + 0.78, ry0 + 1.32, fz0 + 2.28, fz0 + 2.54, mi=19)
+                                qx = wx - 0.045 if side == "W" else wx + 0.045
+                                if side == "W":
+                                    add_uv_quad(bm, uv_wing, (qx, ry0 + 1.32, fz0 + 2.28), (qx, ry0 + 0.78, fz0 + 2.28), (qx, ry0 + 0.78, fz0 + 2.54), (qx, ry0 + 1.32, fz0 + 2.54), mi=19)
+                                    if rw >= 7.8:
+                                        add_box(bm, sx_p, sx_p + 0.03, ry1 - 2.00, ry1 - 1.58, fz0 + 1.15, fz0 + 1.95, mi=18)
+                                        add_uv_quad(bm, uv_wing, (qx, ry1 - 1.58, fz0 + 1.15), (qx, ry1 - 2.00, fz0 + 1.15), (qx, ry1 - 2.00, fz0 + 1.95), (qx, ry1 - 1.58, fz0 + 1.95), mi=18)
+                                else:
+                                    add_uv_quad(bm, uv_wing, (qx, ry0 + 0.78, fz0 + 2.28), (qx, ry0 + 1.32, fz0 + 2.28), (qx, ry0 + 1.32, fz0 + 2.54), (qx, ry0 + 0.78, fz0 + 2.54), mi=19)
+                                    if rw >= 7.8:
+                                        add_box(bm, sx_p, sx_p + 0.03, ry1 - 2.00, ry1 - 1.58, fz0 + 1.15, fz0 + 1.95, mi=18)
+                                        add_uv_quad(bm, uv_wing, (qx, ry1 - 2.00, fz0 + 1.15), (qx, ry1 - 1.58, fz0 + 1.15), (qx, ry1 - 1.58, fz0 + 1.95), (qx, ry1 - 2.00, fz0 + 1.95), mi=18)
                             if ri % 2 == 1 and r_kind == "classroom":
                                 hx_f = wx - 0.14 if side == "W" else wx + 0.01
                                 add_box(bm, hx_f, hx_f + 0.13, ry0 + 1.66, ry0 + 1.98, fz0 + 0.90, fz0 + 1.56, mi=14)
@@ -1387,7 +1643,7 @@ def build_academic_wing(
                         ops.append((ry0 + rw * 0.54, ry1 - 0.75, wz0, wz1, "win"))
                         if add_ac and fi >= 1:
                             ax = wx - 0.34 if side == "W" else wx + 0.04
-                            add_box(bm, ax, ax + 0.32, ry0 + rw * 0.5 - 0.40, ry0 + rw * 0.5 + 0.40, fz0 + 0.25, fz0 + 0.80, mi=8)
+                            add_ac_unit_with_cage(bm, ax, ax + 0.32, ry0 + rw * 0.5 - 0.40, ry0 + rw * 0.5 + 0.40, fz0 + 0.25, fz0 + 0.80, mi_ac=8, mi_cage=7, face_dir=side)
                 ops = _merge_extra_ops(ops, side, fi)
                 add_punched_wall_segment(bm, y0, y1, c_in, c_out, fz0, fz1, ops, False, 0, 2, 3, mi_sill=9 if is_cor else 1, add_curtain_mi=10 if not is_cor else None)
 
@@ -1462,64 +1718,102 @@ def build_stairwell_core(bm, cx, cy, z0, floors, mi_wall, mi_step, mi_rail, mi_g
 # Instanced Multi-Branch Botanical Tree Factory (NO Faceted Lollipops!)
 # ---------------------------------------------------------------------------
 def get_or_build_tree_mesh(variant, bank):
-    """Build 3 realistic organic multi-branch tree/shrub shared meshes."""
+    """Build realistic multi-branch botanical trees/shrubs using alpha-masked leaf cards (ZERO blobby icospheres!)."""
     name = f"Arch_Shared_Tree_{variant}_Mesh"
     if name in bpy.data.meshes:
         return bpy.data.meshes[name]
 
-    mats = [bank["bark"], bank["leaf_dark"], bank["leaf_bright"], bank["photinia"]]
+    mats = [bank["bark"], bank["leaf_card_camphor"], bank["leaf_card_bright"], bank["leaf_card_photinia"]]
     bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
     rng = random.Random({"camphor": 101, "courtyard": 202, "shrub_green": 303, "shrub_red": 404}[variant])
 
+    def _add_limb(p0, p1, r0, r1, segs=7):
+        v_dir = p1 - p0
+        if v_dir.length < 0.08:
+            return
+        mid = (p0 + p1) * 0.5
+        ret = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segs, radius1=r0, radius2=r1, depth=v_dir.length)
+        quat = v_dir.to_track_quat("Z", "Y")
+        bmesh.ops.transform(bm, matrix=Matrix.Translation(mid) @ quat.to_matrix().to_4x4(), verts=ret["verts"])
+        _set_faces_mat(bm, ret["verts"], 0, smooth=True)
+
+    def _add_leaf_card_cluster(center, size, mi, n_cards=2):
+        """Adds crossed organically tilted UV-mapped botanical leaf-card quads."""
+        cx, cy, cz = center
+        hs = size * 0.5
+        for k in range(n_cards):
+            yaw = rng.uniform(0.0, math.pi * 2.0) + k * (math.pi / max(1, n_cards))
+            pitch = rng.uniform(-0.55, 0.55)
+            roll = rng.uniform(-0.45, 0.45)
+            rot = Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(pitch, 4, "X") @ Matrix.Rotation(roll, 4, "Y")
+            tr = Matrix.Translation((cx, cy, cz)) @ rot
+            pts = [
+                tr @ Vector((-hs, 0.0, -hs)),
+                tr @ Vector((hs, 0.0, -hs)),
+                tr @ Vector((hs, 0.0, hs)),
+                tr @ Vector((-hs, 0.0, hs)),
+            ]
+            add_uv_quad(bm, uv, pts[0], pts[1], pts[2], pts[3], mi=mi)
+
     if variant == "camphor":
-        # Tall spreading mature camphor (香樟) with forked trunk + multi-layer crown
-        add_cyl(bm, 0.0, 0.0, 0.0, 3.6, 0.34, 0.22, segs=10, mi=0)
-        branches = [
-            (0.0, 0.0, 3.2, 1.35, 0.95, 5.2),
-            (0.0, 0.0, 3.0, -1.25, 0.80, 5.0),
-            (0.0, 0.0, 3.1, 0.25, -1.35, 5.1),
-            (0.0, 0.0, 3.3, -0.75, -0.85, 5.5),
-            (0.0, 0.0, 3.4, 0.85, -0.55, 5.6),
+        # Mature camphor (香樟) with flared root collar, forked primary/secondary limbs & 220 botanical leaf cards
+        add_cyl(bm, 0.0, 0.0, 0.0, 0.65, 0.42, 0.32, segs=10, mi=0)
+        add_cyl(bm, 0.0, 0.0, 0.60, 3.45, 0.32, 0.21, segs=10, mi=0)
+        primary = [
+            (Vector((0.0, 0.0, 3.0)), Vector((1.55, 1.05, 5.15))),
+            (Vector((0.0, 0.0, 2.9)), Vector((-1.45, 0.92, 4.95))),
+            (Vector((0.0, 0.0, 3.1)), Vector((0.30, -1.60, 5.10))),
+            (Vector((0.0, 0.0, 3.2)), Vector((-0.95, -1.10, 5.45))),
+            (Vector((0.0, 0.0, 3.3)), Vector((1.10, -0.75, 5.55))),
+            (Vector((0.0, 0.0, 3.4)), Vector((0.05, 0.15, 6.25))),
         ]
-        for bx0, by0, bz0, bx1, by1, bz1 in branches:
-            v_dir = Vector((bx1 - bx0, by1 - by0, bz1 - bz0))
-            mid = Vector(((bx0 + bx1) * 0.5, (by0 + by1) * 0.5, (bz0 + bz1) * 0.5))
-            ret = bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=7, radius1=0.14, radius2=0.07, depth=v_dir.length)
-            quat = v_dir.to_track_quat("Z", "Y")
-            bmesh.ops.transform(bm, matrix=Matrix.Translation(mid) @ quat.to_matrix().to_4x4(), verts=ret["verts"])
-            _set_faces_mat(bm, ret["verts"], 0, smooth=True)
-        # 18 irregular layered leafy clusters (dark core + sunlit outer tufts)
-        for i in range(18):
-            ang = i * 2.399 + rng.uniform(-0.2, 0.2)
-            rad = rng.uniform(0.3, 2.35)
-            ox = math.cos(ang) * rad
-            oy = math.sin(ang) * rad
-            oz = rng.uniform(4.7, 7.6) - rad * 0.35
-            sr = rng.uniform(0.85, 1.48)
-            ret = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=sr)
-            sx, sy, sz = rng.uniform(0.95, 1.25), rng.uniform(0.90, 1.20), rng.uniform(0.58, 0.78)
-            bmesh.ops.transform(bm, matrix=Matrix.Translation((ox, oy, oz)) @ Matrix.Diagonal((sx, sy, sz, 1.0)), verts=ret["verts"])
-            _set_faces_mat(bm, ret["verts"], 2 if oz > 6.0 or rng.random() > 0.55 else 1, smooth=True)
+        canopy_anchors = []
+        for p0, p1 in primary:
+            _add_limb(p0, p1, 0.15, 0.075, segs=7)
+            canopy_anchors.append(p1)
+            # 2 secondary sub-branches per primary limb
+            for sb in range(2):
+                ang = rng.uniform(0.0, math.pi * 2.0)
+                p2 = p1 + Vector((math.cos(ang) * rng.uniform(0.9, 1.45), math.sin(ang) * rng.uniform(0.9, 1.45), rng.uniform(0.45, 1.15)))
+                _add_limb(p1, p2, 0.072, 0.032, segs=5)
+                canopy_anchors.append(p2)
+        # Populate 110 crossed leaf-card pairs (220 botanical cards) around branch tips
+        for i in range(110):
+            anch = canopy_anchors[i % len(canopy_anchors)]
+            pos = anch + Vector((rng.uniform(-1.35, 1.35), rng.uniform(-1.35, 1.35), rng.uniform(-0.75, 1.15)))
+            pos.z = max(3.6, pos.z)
+            sz = rng.uniform(1.15, 1.85)
+            mi = 2 if (pos.z > 6.1 or rng.random() > 0.58) else 1
+            _add_leaf_card_cluster(pos, sz, mi, n_cards=2)
 
     elif variant == "courtyard":
-        # Slender airy courtyard deciduous tree (official_banner_202504_a.jpg)
-        add_cyl(bm, 0.0, 0.0, 0.0, 3.8, 0.19, 0.11, segs=9, mi=0)
-        for i in range(12):
-            ang = i * 2.399
-            rad = rng.uniform(0.2, 1.75)
-            ox, oy = math.cos(ang) * rad, math.sin(ang) * rad
-            oz = rng.uniform(4.2, 6.9) - rad * 0.3
-            sr = rng.uniform(0.65, 1.15)
-            ret = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=sr)
-            bmesh.ops.transform(bm, matrix=Matrix.Translation((ox, oy, oz)) @ Matrix.Diagonal((1.08, 1.0, 0.68, 1.0)), verts=ret["verts"])
-            _set_faces_mat(bm, ret["verts"], 2 if i % 2 == 0 else 1, smooth=True)
+        # Slender airy courtyard deciduous tree (official_banner_202504_a.jpg) w/ 140 botanical leaf cards
+        add_cyl(bm, 0.0, 0.0, 0.0, 3.5, 0.21, 0.11, segs=9, mi=0)
+        tips = []
+        for k in range(5):
+            ang = k * (2.0 * math.pi / 5.0) + rng.uniform(-0.2, 0.2)
+            p0 = Vector((0.0, 0.0, 3.1 + k * 0.08))
+            p1 = Vector((math.cos(ang) * 1.15, math.sin(ang) * 1.15, rng.uniform(4.7, 5.7)))
+            _add_limb(p0, p1, 0.095, 0.04, segs=6)
+            tips.append(p1)
+        tips.append(Vector((0.0, 0.0, 5.9)))
+        for i in range(70):
+            anch = tips[i % len(tips)]
+            pos = anch + Vector((rng.uniform(-1.05, 1.05), rng.uniform(-1.05, 1.05), rng.uniform(-0.65, 0.95)))
+            pos.z = max(3.7, pos.z)
+            sz = rng.uniform(0.95, 1.50)
+            mi = 2 if (pos.z > 5.4 or i % 2 == 0) else 1
+            _add_leaf_card_cluster(pos, sz, mi, n_cards=2)
 
     else:
-        # Dome-pruned ornamental shrub (green or burgundy red-tip photinia)
+        # Lush ornamental shrub (green or burgundy red-tip photinia) w/ 48 crossed botanical leaf cards
         mi_leaf = 3 if variant == "shrub_red" else 1
-        ret = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.68)
-        bmesh.ops.transform(bm, matrix=Matrix.Translation((0.0, 0.0, 0.42)) @ Matrix.Diagonal((1.15, 1.15, 0.72, 1.0)), verts=ret["verts"])
-        _set_faces_mat(bm, ret["verts"], mi_leaf, smooth=True)
+        for i in range(24):
+            ang = i * 2.399
+            rad = rng.uniform(0.05, 0.56)
+            pos = Vector((math.cos(ang) * rad, math.sin(ang) * rad, rng.uniform(0.24, 0.72) - rad * 0.18))
+            _add_leaf_card_cluster(pos, rng.uniform(0.56, 0.86), mi_leaf, n_cards=2)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name)

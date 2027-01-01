@@ -71,13 +71,22 @@ def build_qiusuo_hall(bank):
     uv = bm.loops.layers.uv.new("UVMap")
     z_top = ac.FLOOR_Z[5]  # 19.2m (5F true height!)
 
-    # Flush semicircular cylindrical stairwell turrets flanking both ends (tucked cleanly behind parapet text!)
-    for tx, sgn in ((x0 + 1.8, -1.0), (x1 - 1.8, 1.0)):
-        ac.add_cyl(bm, tx, 0.5 * (y0 + y1), 0.0, z_top + 0.35, 2.35, 2.35, segs=24, mi=0)
-        ac.add_cyl(bm, tx, 0.5 * (y0 + y1), z_top + 0.35, z_top + 0.48, 2.46, 2.46, segs=24, mi=1)
+    # Photo-verified crisp RECTANGULAR end stairwell bays flanking both ends (ZERO fake cylinders!)
+    for bx0, bx1, tx in ((x0 - 0.12, x0 + 3.60, x0 + 1.80), (x1 - 3.60, x1 + 0.12, x1 - 1.80)):
+        # Subtle flush rectangular corner pilaster frame + cornice coping
+        ac.add_box(bm, bx0, bx1, y0 - 0.18, y0 + 0.12, 0.0, z_top + 0.48, mi=0)
+        ac.add_box(bm, bx0 - 0.08, bx1 + 0.08, y0 - 0.26, y1 + 0.08, z_top + 0.48, z_top + 0.64, mi=1)
         for fi in range(1, 5):
-            ac.add_cyl(bm, tx, 0.5 * (y0 + y1), ac.FLOOR_Z[fi] - 0.14, ac.FLOOR_Z[fi] + 0.08, 2.48, 2.48, segs=24, mi=1)
-        # Internal dog-leg stairs inside cylindrical turret
+            fz = ac.FLOOR_Z[fi]
+            ac.add_box(bm, bx0 - 0.06, bx1 + 0.06, y0 - 0.24, y0 + 0.12, fz - 0.12, fz + 0.06, mi=1)
+            # Framed stairwell window on south face
+            wx0, wx1 = tx - 0.95, tx + 0.95
+            wz0, wz1 = fz + 0.85, fz + 2.85
+            ac.add_box(bm, wx0 - 0.08, wx1 + 0.08, y0 - 0.24, y0 - 0.16, wz0 - 0.08, wz0, mi=1)
+            ac.add_box(bm, wx0, wx1, y0 - 0.21, y0 - 0.17, wz0, wz1, mi=4)
+            ac.add_box(bm, wx0 + 0.08, wx1 - 0.08, y0 - 0.22, y0 - 0.18, wz0 + 0.08, wz1 - 0.08, mi=3)
+            ac.add_box(bm, tx - 0.03, tx + 0.03, y0 - 0.23, y0 - 0.17, wz0, wz1, mi=4)
+        # Internal dog-leg stairs cleanly enclosed inside rectangular end bay
         ac.build_stairwell_core(bm, tx, 0.5 * (y0 + y1), 0.0, 5, 0, 10, 4, 3, w=3.2, d=5.2)
 
     # South deep arched arcade loggia framing (depth 1.35m proud of main room wall!)
@@ -244,7 +253,7 @@ def build_qiusuo_hall(bank):
 
 
 def build_sw_se_wings(bank):
-    """Strictly symmetrical 4F open-corridor SW ('行知') & SE ('至善') wings w/ rounded INNER heads!"""
+    """Strictly symmetrical 4F open-corridor SW ('行知') & SE ('至善') wings w/ photo-verified RECTANGULAR stepped inner stairheads!"""
     col = ac.get_or_reset_collection("04B_SW_SE_Wings_XingZhi_ZhiShan")
     total_cls = 0
 
@@ -267,22 +276,60 @@ def build_sw_se_wings(bank):
         )
         total_cls += n
 
-        # Inner rounded cantilevered open-corridor head facing central Confucius axis!
-        mats = [bank["cream_wall"], bank["trim_stone"], bank["alum_dark"], bank["int_tile"], bank[motto_key]]
+        # Photo-verified RECTANGULAR stepped inner stairhead pavilion facing central Confucius axis (ZERO fake cylinders!)
+        mats = [
+            bank["cream_wall"],   # 0
+            bank["trim_stone"],   # 1
+            bank["alum_dark"],    # 2
+            bank["int_tile"],     # 3
+            bank[motto_key],      # 4
+            bank["glass_clear"],  # 5
+            bank["roof_dark"],    # 6
+        ]
         bm = bmesh.new()
         uv = bm.loops.layers.uv.new("UVMap")
         cy_h = 0.5 * (y0 + y1)
-        r_head = 3.85
         z_top = ac.FLOOR_Z[4]
-        ac.add_cyl(bm, inner_x, cy_h, 0.0, z_top + 0.85, r_head, r_head, segs=24, mi=0)
-        ac.add_cyl(bm, inner_x, cy_h, z_top + 0.85, z_top + 0.98, r_head + 0.14, r_head + 0.14, segs=24, mi=1)
+        # Rectangular stairhead bay projecting 3.4m toward central plaza, matching real drone/ground photos
+        if is_sw:
+            hx0, hx1 = inner_x - 0.15, inner_x + 3.40
+            inner_face_x = hx1
+            face_dir = 1.0
+        else:
+            hx0, hx1 = inner_x - 3.40, inner_x + 0.15
+            inner_face_x = hx0
+            face_dir = -1.0
+        hcx = 0.5 * (hx0 + hx1)
+        hy0, hy1 = y0 - 0.35, y1 + 0.15
+        # Main rectangular stucco volume + stepped stairhead roof parapet + dark roof slab
+        ac.add_box(bm, hx0, hx1, hy0, hy1, 0.0, z_top + 1.25, mi=0)
+        ac.add_box(bm, hx0 - 0.12, hx1 + 0.12, hy0 - 0.12, hy1 + 0.12, z_top + 1.25, z_top + 1.44, mi=1)
+        ac.add_box(bm, hx0 + 0.25, hx1 - 0.25, hy0 + 0.25, hy1 - 0.25, z_top + 0.95, z_top + 1.12, mi=6)
+        # Crisp horizontal floor band cornices wrapping the rectangular end bay
         for fi in range(1, 4):
-            ac.add_cyl(bm, inner_x, cy_h, ac.FLOOR_Z[fi] - 0.15, ac.FLOOR_Z[fi] + 0.06, r_head + 0.20, r_head + 0.20, segs=24, mi=1)
-        # Internal stairwell inside rounded head
-        ac.build_stairwell_core(bm, inner_x, cy_h, 0.0, 4, 0, 3, 2, 2, w=4.0, d=6.2)
+            fz = ac.FLOOR_Z[fi]
+            ac.add_box(bm, hx0 - 0.08, hx1 + 0.08, hy0 - 0.08, hy1 + 0.08, fz - 0.14, fz + 0.06, mi=1)
+        # Recessed framed stairwell windows on the inner plaza-facing gable (facing central axis) at 1F-4F
+        for fi in range(4):
+            fz = ac.FLOOR_Z[fi]
+            wz0 = fz + (1.05 if fi == 0 else 0.90)
+            wz1 = fz + (3.10 if fi == 0 else 2.85)
+            wy0, wy1 = cy_h - 1.55, cy_h + 1.55
+            fx_out = inner_face_x + face_dir * 0.05
+            fx_in = inner_face_x - face_dir * 0.03
+            xa, xb = min(fx_in, fx_out), max(fx_in, fx_out)
+            ac.add_box(bm, xa, xb + (0.04 if face_dir > 0 else 0.0), wy0 - 0.10, wy1 + 0.10, wz0 - 0.10, wz0, mi=1)
+            ac.add_box(bm, xa, xb, wy0, wy1, wz0, wz1, mi=2)
+            ac.add_box(bm, xa, xb + (0.01 if face_dir > 0 else 0.0), wy0 + 0.08, wy1 - 0.08, wz0 + 0.08, wz1 - 0.08, mi=5)
+            for my_m in (cy_h - 0.52, cy_h + 0.52):
+                ac.add_box(bm, xa - 0.01, xb + 0.01, my_m - 0.03, my_m + 0.03, wz0, wz1, mi=2)
+        # Ground-floor stairwell entrance portal on south face
+        ac.add_box(bm, hcx - 1.05, hcx + 1.05, hy0 - 0.06, hy0 + 0.08, 0.06, 2.55, mi=2)
+        ac.add_box(bm, hcx - 0.95, hcx + 0.95, hy0 - 0.04, hy0 + 0.06, 0.10, 2.45, mi=5)
+        # Internal stairwell cleanly enclosed inside rectangular stairhead
+        ac.build_stairwell_core(bm, hcx, cy_h, 0.0, 4, 0, 3, 2, 2, w=3.1, d=6.2)
 
         # Direct dark-crimson calligraphy mounted cleanly on cream 2F & 3F parapet fascia (NO red billboards!)
-        span = (x1 - x0) - 8.0
         mx0 = x0 + 4.0
         mx1 = x1 - 4.0
         mz0 = ac.FLOOR_Z[2] + 0.12
@@ -290,10 +337,20 @@ def build_sw_se_wings(bank):
         ac.add_uv_quad(bm, uv, (mx0, y0 - 0.04, mz0), (mx1, y0 - 0.04, mz0), (mx1, y0 - 0.04, mz1), (mx0, y0 - 0.04, mz1), mi=4)
         ac.make_mesh_obj(bm, f"{label}_Head_And_Motto", mats, col, cast_shadow=True)
 
+        # Flush red building-name characters mounted cleanly on the FLAT south wall of the rectangular stairhead
         cn_font = ac.find_cn_font()
-        sign_y = cy_h - r_head - 0.08
-        ac.make_text_obj(f"{label}_Char_{ch_top}", ch_top, (inner_x, sign_y, ac.FLOOR_Z[3] + 1.8), 2.35, 0.10, bank["sign_red"], col, font=cn_font)
-        ac.make_text_obj(f"{label}_Char_{ch_bot}", ch_bot, (inner_x, sign_y, ac.FLOOR_Z[2] + 1.8), 2.35, 0.10, bank["sign_red"], col, font=cn_font)
+        sign_y = hy0 - 0.06
+        ac.make_text_obj(f"{label}_Char_{ch_top}", ch_top, (hcx, sign_y, ac.FLOOR_Z[3] + 1.85), 2.10, 0.08, bank["sign_red"], col, font=cn_font)
+        ac.make_text_obj(f"{label}_Char_{ch_bot}", ch_bot, (hcx, sign_y, ac.FLOOR_Z[2] + 1.85), 2.10, 0.08, bank["sign_red"], col, font=cn_font)
+
+    # P0 Division Sign: 初中部 plaque & 3D header mounted on SE Wing (至善楼) south entrance
+    se_x0, se_x1, se_y0, _ = ac.OSM_SE_WING
+    se_cx = 0.5 * (se_x0 + se_x1)
+    bm_div = bmesh.new()
+    uv_div = bm_div.loops.layers.uv.new("UVMap")
+    ac.add_box(bm_div, se_cx - 2.35, se_cx + 2.35, se_y0 - 0.22, se_y0 - 0.02, 3.85, 5.15, mi=0)
+    ac.add_uv_quad(bm_div, uv_div, (se_cx - 2.25, se_y0 - 0.24, 3.92), (se_cx + 2.25, se_y0 - 0.24, 3.92), (se_cx + 2.25, se_y0 - 0.24, 5.08), (se_cx - 2.25, se_y0 - 0.24, 5.08), mi=1)
+    ac.make_mesh_obj(bm_div, "Division_Sign_JuniorHigh", [bank["trim_stone"], bank["tex_div_junior"]], col, cast_shadow=True)
 
     return total_cls
 
@@ -350,6 +407,16 @@ def build_twin_cloister_connector_shangde(bank):
         bm_cr.faces.new([p1, p4, p2]).material_index = 1
         ac.add_box(bm_cr, bx0 - 0.12, bx1 + 0.12, ym - 0.16, ym + 0.16, zt + pk_h - 0.04, zt + pk_h + 0.14, mi=1)
     ac.make_mesh_obj(bm_cr, "Elementary_Stepped_CreamRoof", [bank["roof_cream"], bank["trim_stone"]], col, cast_shadow=True)
+
+    # P0 Division Sign: 小学部 plaque + 3D roof lettering on Elementary_MidWing_3F south facade
+    el_cx = 0.5 * (ac.ELEM_MID[0] + ac.ELEM_MID[1])
+    el_y0 = ac.ELEM_MID[2]
+    bm_el_div = bmesh.new()
+    uv_el_div = bm_el_div.loops.layers.uv.new("UVMap")
+    ac.add_box(bm_el_div, el_cx - 2.45, el_cx + 2.45, el_y0 - 0.22, el_y0 - 0.02, 3.85, 5.18, mi=0)
+    ac.add_uv_quad(bm_el_div, uv_el_div, (el_cx - 2.35, el_y0 - 0.24, 3.92), (el_cx + 2.35, el_y0 - 0.24, 3.92), (el_cx + 2.35, el_y0 - 0.24, 5.11), (el_cx - 2.35, el_y0 - 0.24, 5.11), mi=1)
+    ac.make_mesh_obj(bm_el_div, "Division_Sign_PrimarySchool", [bank["trim_stone"], bank["tex_div_primary"]], col, cast_shadow=True)
+    ac.make_text_obj("Elementary_Division_Title", "小学部", (el_cx, el_y0 - 0.18, ac.FLOOR_Z[3] + 1.35), 1.45, 0.10, bank["sign_red"], col, font=cn_font, space_char=1.35)
 
     # 3. L-Shaped Corrugated-Steel Factory Badminton Hall (OSM Way 973975663 — replaces CE_Connector_4F, ZERO classrooms!)
     sx0, sx1, sy0, sy1 = ac.BADM_SOUTH
@@ -571,10 +638,11 @@ def build_twin_cloister_connector_shangde(bank):
     ac.make_mesh_obj(bm_nets, "Badminton_Hall_Nets", [bank["badminton_net"]], col, cast_shadow=False)
     ac.make_text_obj("Badminton_Hall_Sign", "羽毛球馆", (scx, sy0 - 0.16, 4.95), 1.35, 0.08, bank["roof_blue_metal"], col, font=ac.find_cn_font(), space_char=1.32)
 
-    # Interior AREA lights so indoor courts render crisply
+    # Interior AREA lights (use_shadow=False prevents EEVEE shadow buffer overflow!)
     for lx, ly, lz, en in ((scx, -18.5, 6.8, 140.0), (scx, -7.8, 6.8, 140.0), (ncx, 9.5, 6.3, 120.0)):
         ld = bpy.data.lights.new("Light_Badminton_Interior", type="AREA")
         ld.energy = en
+        ld.use_shadow = False
         ld.shape = "RECTANGLE"
         ld.size = 3.2
         ld.size_y = 4.6

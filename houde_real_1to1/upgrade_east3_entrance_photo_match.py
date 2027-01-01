@@ -357,8 +357,9 @@ def build_materials():
         "charcoal": make_pbr_mat("E3_CharcoalRibbon_PBR", (0.19, 0.21, 0.23), roughness=0.52, noise_scale=16.0, bump_strength=0.04),
         "alum_dark": make_pbr_mat("E3_AlumDark_PBR", (0.09, 0.10, 0.11), roughness=0.34, metallic=0.78, noise_scale=30.0, bump_strength=0.02),
         "yellow_soffit": make_pbr_mat("E3_YellowSoffit_PBR", (0.94, 0.68, 0.04), roughness=0.40, noise_scale=18.0, bump_strength=0.03),
-        "cyan_fascia": make_pbr_mat("E3_CyanFascia_PBR", (0.10, 0.68, 0.78), roughness=0.36, metallic=0.32, coat=0.25, noise_scale=24.0, bump_strength=0.025),
-        "lime_louver": make_pbr_mat("E3_LimeLouver_PBR", (0.48, 0.68, 0.13), roughness=0.38, metallic=0.22, noise_scale=22.0, bump_strength=0.02),
+        # P0 Real-world fix: East Bldg 3 canopy is sunny yellow (黄色雨篷), NOT cyan!
+        "cyan_fascia": make_pbr_mat("E3_YellowCanopy_PBR", (0.92, 0.70, 0.08), roughness=0.36, metallic=0.26, coat=0.28, noise_scale=24.0, bump_strength=0.025),
+        "lime_louver": make_pbr_mat("E3_WarmGoldLouver_PBR", (0.86, 0.64, 0.10), roughness=0.38, metallic=0.24, noise_scale=22.0, bump_strength=0.02),
         "glass_sky": make_pbr_mat("E3_GlassSky_PBR", (0.18, 0.34, 0.44), roughness=0.05, metallic=0.12, coat=0.9, bump_strength=0.0, transmission=0.22, ior=1.52),
         "glass_lobby": make_pbr_mat("E3_GlassLobby_PBR", (0.12, 0.16, 0.19), roughness=0.06, metallic=0.08, coat=0.85, bump_strength=0.0, alpha=0.58, transmission=0.65, ior=1.52),
         "lobby_dark": make_pbr_mat("E3_LobbyInterior_Dark", (0.14, 0.15, 0.16), roughness=0.80, noise_scale=10.0, bump_strength=0.04),
@@ -528,6 +529,29 @@ def build_east3_entrance_portal(col, m):
     # Outer white edge returns blending neatly back to X_WALL_BASE
     for (ya, yb) in ((Y_ALL_0, Y_RIB_L0), (Y_RIB_R1, Y_ALL_1)):
         add_box(bm, X_FRONT, X_WALL_BASE + 0.04, ya, yb, 0.0, Z_PARAPET_TOP, mi=0)
+
+    # P0 AC Outdoor Units + Protective Mesh Cages (空调外机防护网) on 2F-4F flanking piers
+    for ac_y in (Y_PIER_L0 + 1.42, Y_PIER_R1 - 1.42):
+        for fz_ac in (4.35, 8.15, 11.95):
+            # White condenser unit
+            add_box(bm, X_FRONT - 0.36, X_FRONT - 0.02, ac_y - 0.42, ac_y + 0.42, fz_ac, fz_ac + 0.58, mi=0)
+            # Dark louvered protective mesh cage wrapping the condenser
+            cx0, cx1 = X_FRONT - 0.41, X_FRONT + 0.01
+            cy0, cy1 = ac_y - 0.47, ac_y + 0.47
+            cz0, cz1 = fz_ac - 0.03, fz_ac + 0.62
+            t = 0.022
+            for px in (cx0, cx1 - t):
+                for py in (cy0, cy1 - t):
+                    add_box(bm, px, px + t, py, py + t, cz0, cz1, mi=3)
+            for pz in (cz0, cz1 - t):
+                add_box(bm, cx0, cx1, cy0, cy1, pz, pz + t, mi=3)
+            # Horizontal & vertical protective grille bars on front (-X) face
+            for k in range(1, 6):
+                sz = cz0 + (cz1 - cz0) * (k / 6.0)
+                add_box(bm, cx0, cx0 + t, cy0, cy1, sz - 0.01, sz + 0.01, mi=3)
+            for frac in (0.25, 0.50, 0.75):
+                by = cy0 + (cy1 - cy0) * frac
+                add_box(bm, cx0, cx0 + t, by - 0.01, by + 0.01, cz0, cz1, mi=3)
 
     # 8. Twin Modern Dark-Grey Square Column Bollard Lamps (~2.85m tall) flanking the entrance
     for ly in (Y_P0 - 2.05, Y_P1 + 2.05):

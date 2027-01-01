@@ -93,6 +93,7 @@ def build_east_bldg1(bank):
         bank["fin_red"],          # 11
         bank["fin_cyan"],         # 12
         bank["ac_white"],         # 13
+        bank["tex_div_international"], # 14: P0 国际部 plaque
     ]
     bm = bmesh.new()
     uv = bm.loops.layers.uv.new("UVMap")
@@ -117,7 +118,12 @@ def build_east_bldg1(bank):
     ac.add_box(bm, 41.2, mx1 + 0.2, my0 - 1.35, my0 - 0.25, 0.0, 0.52, mi=5)
     ac.add_box(bm, 41.5, mx1 - 0.1, my0 - 1.15, my0 - 0.45, 0.52, 1.05, mi=6)
 
+    # P0 Division Sign: 国际部 plaque mounted cleanly on East 1 south facade (above 1F portal)
+    ac.add_box(bm, 43.2, 48.2, my0 - 0.24, my0 - 0.02, 4.15, 5.45, mi=0)
+    ac.add_uv_quad(bm, uv, (43.32, my0 - 0.26, 4.22), (48.08, my0 - 0.26, 4.22), (48.08, my0 - 0.26, 5.38), (43.32, my0 - 0.26, 5.38), mi=14)
+
     ac.make_mesh_obj(bm, "East1_Modern_Penthouse_Fins_CultureWall", mats, col, cast_shadow=True)
+    ac.make_text_obj("East1_Division_International", "国际部", (45.7, my0 - 0.18, ac.FLOOR_Z[4] + 1.45), 1.40, 0.10, bank["sign_gold"], col, font=ac.find_cn_font(), space_char=1.30)
     return total_cls
 
 
@@ -269,19 +275,30 @@ def build_east_bldg2(bank):
     ac.add_box(bm, ox0 - 2.8, ox0, -32.2, -21.2, 0.0, 0.22, mi=4)
 
     ac.make_mesh_obj(bm, "Xingyao_RecessedRoof_Cafeteria_Portico", mats, col, cast_shadow=True)
+    # P0 Division Sign: 高中部 plaque mounted above Xingyao Hall west entrance portico
+    bm_hs = bmesh.new()
+    uv_hs = bm_hs.loops.layers.uv.new("UVMap")
+    ac.add_box(bm_hs, ox0 - 3.05, ox0 - 2.86, -29.2, -24.2, 4.72, 6.02, mi=0)
+    ac.add_uv_quad(bm_hs, uv_hs, (ox0 - 3.07, -24.3, 4.79), (ox0 - 3.07, -29.1, 4.79), (ox0 - 3.07, -29.1, 5.95), (ox0 - 3.07, -24.3, 5.95), mi=1)
+    ac.make_mesh_obj(bm_hs, "Division_Sign_HighSchool", [bank["east_white"], bank["tex_div_highschool"]], col, cast_shadow=True)
     cn_font = ac.find_cn_font()
     ac.make_text_obj(
         "Xingyao_Hall_Sign", "星耀楼", (ox0 - 0.14, -22.4, ac.FLOOR_Z[4] + 1.45),
         1.55, 0.10, bank["sign_red"], col, rot=(math.pi * 0.5, 0.0, -math.pi * 0.5), font=cn_font,
     )
     ac.make_text_obj(
+        "Xingyao_Division_HighSchool", "高中部", (ox0 - 0.14, -30.8, ac.FLOOR_Z[4] + 1.45),
+        1.35, 0.10, bank["sign_gold"], col, rot=(math.pi * 0.5, 0.0, -math.pi * 0.5), font=cn_font, space_char=1.25,
+    )
+    ac.make_text_obj(
         "Xingyao_Cafeteria_Sign", "学生食堂", (63.10, -26.0, 3.30),
         0.58, 0.04, bank["sign_red"], col, rot=(math.pi * 0.5, 0.0, -math.pi * 0.5), font=cn_font, space_char=1.3,
     )
-    # 5 warm bright interior AREA fill lights inside 1F Grand Cafeteria
+    # 5 warm bright interior AREA fill lights inside 1F Grand Cafeteria (use_shadow=False -> zero shadow pool overflow!)
     for lx, ly, en in ((43.5, -26.0, 240.0), (53.5, -26.0, 240.0), (61.5, -26.0, 220.0), (62.5, -33.5, 190.0), (62.5, -14.5, 190.0)):
         ld = bpy.data.lights.new("Light_Cafeteria_1F", type="AREA")
         ld.energy = en
+        ld.use_shadow = False
         ld.shape = "RECTANGLE"
         ld.size = 3.6
         ld.size_y = 4.6
@@ -323,19 +340,23 @@ def build_east_bldg3(bank):
     # Courtyard paving, circular white-curbed green shrub island, yellow badminton lines,
     # 5F stainless-steel terrace safety rail, blue benches & south colorful louver fins (campus_202302.jpg!)
     mats = [
-        bank["east_white"],     # 0
-        bank["charcoal"],       # 1
-        bank["steel_silver"],   # 2
-        bank["granite_light"],  # 3
-        bank["leaf_dark"],      # 4
-        bank["bench_blue"],     # 5
-        bank["sign_red"],       # 6
-        bank["fin_yellow"],     # 7
-        bank["glass_dark"],     # 8
-        bank["fin_lime"],       # 9
-        bank["fin_yellow"],     # 10
-        bank["fin_red"],        # 11
-        bank["fin_cyan"],       # 12
+        bank["east_white"],          # 0
+        bank["charcoal"],            # 1
+        bank["steel_silver"],        # 2
+        bank["granite_light"],       # 3
+        bank["leaf_dark"],           # 4
+        bank["bench_blue"],          # 5
+        bank["sign_red"],            # 6
+        bank["fin_yellow"],          # 7
+        bank["glass_dark"],          # 8
+        bank["fin_lime"],            # 9
+        bank["fin_yellow"],          # 10
+        bank["fin_red"],             # 11
+        bank["fin_cyan"],            # 12
+        bank["courtyard_blue_dado"], # 13: P0 内庭院蓝色墙裙
+        bank["bark"],                # 14: P0 苏铁树干
+        bank["leaf_bright"],         # 15: P0 苏铁羽状叶
+        bank["soil_dark"],           # 16: P0 花坛种植土
     ]
     bm = bmesh.new()
     cmx, cmy = 0.5 * (ix0 + ix1), 0.5 * (iy0 + iy1)
@@ -352,9 +373,56 @@ def build_east_bldg3(bank):
         ]:
             ac.add_strip(bm, p0, p1, 0.08, 0.14, 0.16, mi=7)
 
-    # Signature circular white-curbed green shrub island
-    ac.add_cyl(bm, cmx, cmy, 0.14, 0.45, 3.1, 3.1, segs=32, mi=0)
-    ac.add_cyl(bm, cmx, cmy, 0.45, 0.95, 2.75, 2.35, segs=24, mi=4)
+    # P0 Inner Courtyard Blue Dado / Wainscoting (蓝色墙裙, Z=0.14..1.35m around all 4 ground-floor courtyard walls)
+    dado_h = 1.35
+    for dx0, dx1, dy0, dy1 in (
+        (ix0, ix1, iy0 - 0.02, iy0 + 0.12),
+        (ix0, ix1, iy1 - 0.12, iy1 + 0.02),
+        (ix0 - 0.02, ix0 + 0.12, iy0, iy1),
+        (ix1 - 0.12, ix1 + 0.02, iy0, iy1),
+    ):
+        ac.add_box(bm, dx0, dx1, dy0, dy1, 0.14, dado_h, mi=13)
+        ac.add_box(bm, dx0 - 0.02, dx1 + 0.02, dy0 - 0.02, dy1 + 0.02, dado_h, dado_h + 0.06, mi=0)
+
+    # P0 Signature Circular White-Curbed Planter Island + 3D Cycad Palms (圆形花坛 + 苏铁)
+    ac.add_cyl(bm, cmx, cmy, 0.14, 0.50, 3.15, 3.15, segs=36, mi=0)
+    ac.add_cyl(bm, cmx, cmy, 0.46, 0.52, 2.85, 2.85, segs=32, mi=16)
+    # Low trimmed groundcover ring around cycad cluster
+    ac.add_cyl(bm, cmx, cmy, 0.50, 0.82, 2.65, 2.35, segs=28, mi=4)
+
+    def _add_cycad(cx_p, cy_p, z_base, trunk_h=1.15, crown_r=1.55, n_fronds=18):
+        # Fibrous dark-brown cycad trunk
+        ac.add_cyl(bm, cx_p, cy_p, z_base, z_base + trunk_h, 0.24, 0.19, segs=12, mi=14, smooth=True)
+        z_top_c = z_base + trunk_h
+        # Two tiers of radiating arched feather-like cycad fronds
+        for tier, (z_off, pitch_deg, r_scale, f_mi) in enumerate(((0.0, 26.0, 1.0, 4), (0.14, 48.0, 0.78, 15))):
+            cnt = n_fronds if tier == 0 else max(10, n_fronds - 4)
+            for k in range(cnt):
+                ang = (2.0 * math.pi * k / cnt) + tier * 0.25
+                flen = crown_r * r_scale
+                # 2-segment arched frond
+                ca, sa = math.cos(ang), math.sin(ang)
+                mid_r = flen * 0.52
+                mid_z = z_top_c + z_off + mid_r * math.tan(math.radians(pitch_deg))
+                tip_r = flen
+                tip_z = mid_z + flen * 0.12 * (1.0 if tier == 1 else -0.35)
+                p0 = Vector((cx_p, cy_p, z_top_c + z_off))
+                p1 = Vector((cx_p + mid_r * ca, cy_p + mid_r * sa, mid_z))
+                p2 = Vector((cx_p + tip_r * ca, cy_p + tip_r * sa, tip_z))
+                for pa, pb, fw in ((p0, p1, 0.22), (p1, p2, 0.14)):
+                    seg = pb - pa
+                    if seg.length < 0.05:
+                        continue
+                    ret = bmesh.ops.create_cube(bm, size=1.0)
+                    mat = Matrix.Translation(0.5 * (pa + pb)) @ seg.to_track_quat("X", "Z").to_matrix().to_4x4() @ Matrix.Diagonal((seg.length, fw, 0.035, 1.0))
+                    bmesh.ops.transform(bm, matrix=mat, verts=ret["verts"])
+                    ac._set_faces_mat(bm, ret["verts"], f_mi, smooth=False)
+
+    # Central tall cycad + 3 flanking smaller cycads inside the circular island
+    _add_cycad(cmx, cmy, 0.52, trunk_h=1.25, crown_r=1.75, n_fronds=18)
+    for k_c in range(3):
+        ang_c = k_c * (2.0 * math.pi / 3.0) + 0.4
+        _add_cycad(cmx + 1.35 * math.cos(ang_c), cmy + 1.35 * math.sin(ang_c), 0.52, trunk_h=0.62, crown_r=1.12, n_fronds=12)
 
     # 5F stainless-steel rooftop terrace safety rail around inner court
     zt = ac.FLOOR_Z[4] + 0.85
@@ -401,8 +469,8 @@ def build_open_skybridges_and_courtyard(bank):
     uv = bm.loops.layers.uv.new("UVMap")
 
     for bx0, bx1, by0, by1 in (ac.SKYBRIDGE_E12, ac.SKYBRIDGE_E23):
-        # Ground granite walkway through wide open 1F portal
-        ac.add_box(bm, bx0 - 0.4, bx1 + 0.4, by0, by1, 0.0, 0.08, mi=7)
+        # Ground granite walkway through wide open 1F portal (cleanly above road Z=0.095 -> zero Z-fight!)
+        ac.add_box(bm, bx0 - 0.4, bx1 + 0.4, by0, by1, 0.0, 0.13, mi=7)
         # Flush concrete floor slabs + roof parapet beam (aligned to unified FLOOR_Z!)
         for fi in (1, 2, 3, 4):
             fz = ac.FLOOR_Z[fi]
@@ -433,8 +501,8 @@ def build_open_skybridges_and_courtyard(bank):
                     ac.add_box(bm, fx0 - 0.03, fx1 + 0.03, gy_a - 0.06, gy_b + 0.06, z_a - 0.05, z_a, mi=1)
                     ac.add_box(bm, fx0 - 0.03, fx1 + 0.03, gy_a - 0.06, gy_b + 0.06, z_b, z_b + 0.05, mi=1)
 
-    # East 1<->2 courtyard granite paving + flanking green/yellow "校园之窗" boards (leaves central 1F portal 100% OPEN!)
-    ac.add_box(bm, 38.8, 72.0, -0.6, 24.3, 0.0, 0.075, mi=7)
+    # East 1<->2 courtyard granite paving (cleanly at Z=0.10, trimmed clear of skybridge -> zero Z-fight!)
+    ac.add_box(bm, 38.8, 72.0, -0.6, 24.3, 0.0, 0.10, mi=7)
     for by, b_mi, flip in ((0.45, 8, False), (23.15, 9, True)):
         ac.add_box(bm, 49.0, 58.6, by - 0.16, by + 0.16, 0.08, 2.72, mi=0)
         ac.add_box(bm, 48.85, 58.75, by - 0.20, by + 0.20, 2.72, 2.92, mi=b_mi)
@@ -454,11 +522,12 @@ def build_botanical_trees_and_props(bank):
     m_s_grn = ac.get_or_build_tree_mesh("shrub_green", bank)
     m_s_red = ac.get_or_build_tree_mesh("shrub_red", bank)
 
-    def place(mesh, name, x, y, z=0.05, sc=1.0, rz=0.0):
+    def place(mesh, name, x, y, z=0.06, sc=1.0, rz=0.0):
         o = bpy.data.objects.new(name, mesh)
         o.location = (x, y, z)
         o.rotation_euler = (0.0, 0.0, rz)
         o.scale = (sc, sc, sc)
+        o.visible_shadow = True
         col.objects.link(o)
 
     # All placements mathematically verified clear of every building polygon (>=2.5m clearance)!
@@ -496,8 +565,8 @@ def build_botanical_trees_and_props(bank):
     # Campus props: Yellow-box 10 ping-pong tables, dorm drying racks, benches, light poles & yellow school buses!
     mats = [bank["tt_blue"], bank["tt_orange"], bank["ac_white"], bank["bench_wood"], bank["alum_dark"], bank["bus_yellow"], bank["glass_dark"], bank["steel_silver"], bank["concrete_plaza"]]
     bm_p = bmesh.new()
-    # Yellow-box dedicated hardcourt pad (X=[-58.0, -25.0], Y=[-38.5, -24.5]) + 10 blue-orange outdoor ping-pong tables (2x5)
-    ac.add_box(bm_p, -58.0, -25.0, -38.5, -24.5, 0.04, 0.085, mi=8)
+    # Yellow-box dedicated hardcourt pad (cleanly above courtyard Z=0.06 -> zero Z-fight!)
+    ac.add_box(bm_p, -58.0, -25.0, -38.5, -24.5, 0.05, 0.11, mi=8)
     for ppy in (-35.5, -28.0):
         for ppx in (-54.0, -47.8, -41.6, -35.4, -29.2):
             ac.add_box(bm_p, ppx - 1.37, ppx + 1.37, ppy - 0.76, ppy + 0.76, 0.72, 0.80, mi=0)
@@ -524,8 +593,8 @@ def build_botanical_trees_and_props(bank):
     vb_mats = [bank["badminton_green"], bank["tt_orange"], bank["badminton_line"], bank["bench_blue"], bank["alum_dark"]]
     bm_vb = bmesh.new()
     vcx, vcy = 3.5, -44.5
-    ac.add_box(bm_vb, vcx - 11.5, vcx + 11.5, vcy - 7.0, vcy + 7.0, 0.04, 0.09, mi=1)  # Terracotta run-off pad
-    ac.add_box(bm_vb, vcx - 9.0, vcx + 9.0, vcy - 4.5, vcy + 4.5, 0.09, 0.12, mi=0)    # Green playing surface
+    ac.add_box(bm_vb, vcx - 11.5, vcx + 11.5, vcy - 7.0, vcy + 7.0, 0.05, 0.11, mi=1)  # Terracotta run-off pad
+    ac.add_box(bm_vb, vcx - 9.0, vcx + 9.0, vcy - 4.5, vcy + 4.5, 0.11, 0.15, mi=0)    # Green playing surface
     for p0, p1 in (
         ((vcx - 9.0, vcy - 4.5), (vcx + 9.0, vcy - 4.5)),
         ((vcx - 9.0, vcy + 4.5), (vcx + 9.0, vcy + 4.5)),
